@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import type { AcademicPeriodView } from "@/lib/academic-period"
+import { SemesterAttendanceExport } from "@/components/rekap/semester-attendance-export"
 import { BookOpenCheck, CalendarOff, Contact, School, UserRoundCog, Users } from "lucide-react"
 import { CsvDelimiterField } from "@/components/csv-delimiter-field"
 import { ExportButton } from "@/components/export/export-button"
@@ -92,7 +93,8 @@ export function ExportCenter({ abilities, classes, periods = [] }: { abilities: 
 
   return (
     <>
-      <CsvDelimiterField value={delimiter} onChange={setDelimiter} description="Delimiter ini digunakan untuk seluruh file yang di-export dari halaman ini." />
+      {abilities.attendance && <SemesterAttendanceExport />}
+      <CsvDelimiterField value={delimiter} onChange={setDelimiter} description="Delimiter ini digunakan untuk seluruh file CSV yang di-export dari halaman ini." />
 
       <div className="grid gap-4 lg:grid-cols-2">
         {abilities.students ? (

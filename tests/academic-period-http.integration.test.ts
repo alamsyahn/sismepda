@@ -4,6 +4,7 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
+import ExcelJS from "exceljs"
 import { PrismaPg } from "@prisma/adapter-pg"
 import { encode } from "next-auth/jwt"
 import { PrismaClient } from "../app/generated/prisma/client"
@@ -11,7 +12,8 @@ import { databaseSchema } from "../lib/database-config"
 import { LEGACY_BACKFILL_KEY } from "../lib/rbac-legacy"
 import { getPermission } from "../lib/rbac-permissions"
 import { suggestedPeriod } from "../lib/academic-period"
-import { requireSchoolDate, toPrismaDate, todayInSchoolTimeZone } from "../lib/school-date"
+import { eachSchoolDate, requireSchoolDate, toPrismaDate, todayInSchoolTimeZone } from "../lib/school-date"
+import { readSemesterAttendance } from "../lib/server-semester-attendance"
 
 test("local HTTP periods: current grants, origin, stale settings, report/export parity and preserved rows", { skip: process.env.SISMEPDA_DB_ROLE !== "local", timeout: 150000 }, async () => {
   const url = new URL(process.env.DATABASE_URL!)
@@ -64,6 +66,8 @@ test("local HTTP periods: current grants, origin, stale settings, report/export 
     }
     assert.ok(ready)
     const request = async (cookie: string, body?: object, requestOrigin = origin, path = "/api/admin/academic-periods") => fetch(origin + path, { method: body ? "POST" : "GET", headers: { Cookie: cookie, Origin: requestOrigin, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined, redirect: "manual", signal: AbortSignal.timeout(15000) })
+    const semesterPath = (periodId: string, classId = cls.id) => `/api/class-recap/semester/export?${new URLSearchParams({ period: periodId, classId })}`
+    assert.equal((await request(manager.cookie, undefined, origin, semesterPath("active"))).status, 409)
     assert.equal((await request(denied.cookie)).status, 403)
     assert.equal((await request(reader.cookie)).status, 200)
     const save = { action: "save", values, reason: "HTTP register existing period" }
@@ -100,10 +104,63 @@ test("local HTTP periods: current grants, origin, stale settings, report/export 
     const page = await request(manager.cookie, undefined, origin, "/pengaturan/periode-akademik")
     assert.equal(page.status, 200)
     assert.ok((await page.text()).includes("Siapkan semester berikutnya"))
+    // Semester downloads exercise the real guards and generated binary workbook.
+    const limited = await makeUser(["attendance.export.assigned_classes"])
+    const reportOnly = await makeUser(["attendance.reports.read.all"])
+    await db.schoolClass.update({ where: { id: cls.id }, data: { homeroomUserId: limited.id } })
+    const otherClass = await db.schoolClass.create({ data: { name: "Other export scope", grade: "VIII", homeroomUserId: manager.id } })
+    const inactive = await db.student.create({ data: { name: "Inactive with history", nis: "00022", classId: cls.id, active: false } })
+    const unfilled = await db.student.create({ data: { name: "Missing student", nis: "00023", classId: cls.id } })
+    const currentDay = await db.attendanceDay.findUniqueOrThrow({ where: { classId_date: { classId: cls.id, date: date(values.start) } } })
+    await db.attendance.create({ data: { studentId: inactive.id, attendanceDayId: currentDay.id, status: "SAKIT", note: "Original holiday note" } })
+    await db.schoolHoliday.create({ data: { name: "Synthetic holiday", kind: "SINGLE", date: date(values.start) } })
+    const schoolDate = eachSchoolDate(requireSchoolDate(values.start), requireSchoolDate(values.end))[1]
+    const schoolDay = await db.attendanceDay.create({ data: { classId: cls.id, date: date(schoolDate), submittedById: manager.id } })
+    await db.attendance.create({ data: { studentId: student.id, attendanceDayId: schoolDay.id, status: "IZIN", note: "Original school-day note" } })
+    await db.schoolHoliday.create({ data: { name: "Cancelled holiday", kind: "SINGLE", date: date(schoolDate) } })
+    await db.schoolHoliday.create({ data: { name: "Special school day", kind: "SCHOOL_DAY", date: date(schoolDate) } })
+    const direct = await readSemesterAttendance({ scope: "all", where: {}, userId: manager.id }, cls.id, period.id, db, new Date(`${values.end}T12:00:00Z`))
+    assert.equal(direct.rows.find(row => row.id === inactive.id)!.days[0].status, "HOLIDAY")
+    assert.equal(direct.rows.find(row => row.id === inactive.id)!.counts.sakit, 0)
+    assert.equal(direct.rows.find(row => row.id === student.id)!.days[1].status, "IZIN")
+    assert.equal(direct.rows.find(row => row.id === student.id)!.counts.izin, 1)
+    assert.equal(direct.rows.find(row => row.id === unfilled.id)!.days[1].status, "MISSING")
+    assert.equal(direct.rows.find(row => row.id === unfilled.id)!.days[2].status, "MISSING")
+    const businessRows = async () => JSON.stringify({ students: await db.student.findMany({ orderBy: { id: "asc" } }), attendance: await db.attendance.findMany({ orderBy: { id: "asc" } }), days: await db.attendanceDay.findMany({ orderBy: { id: "asc" } }) })
+    const beforeExports = await businessRows()
+    const options = await (await request(limited.cookie, undefined, origin, "/api/class-recap/semester")).json()
+    assert.deepEqual(options.classes.map((row: { id: string }) => row.id), [cls.id])
+    assert.equal(options.periods.length, 1)
+    assert.equal((await request(reportOnly.cookie, undefined, origin, semesterPath(period.id))).status, 403)
+    assert.equal((await request(reader.cookie, undefined, origin, "/api/class-recap/semester")).status, 403)
+    assert.equal((await request(limited.cookie, undefined, origin, semesterPath(period.id, otherClass.id))).status, 404)
+    assert.equal((await request(limited.cookie, undefined, origin, semesterPath("all"))).status, 400)
+    assert.equal((await request(limited.cookie, undefined, origin, semesterPath("unknown"))).status, 404)
+    const draft = await db.academicPeriod.create({ data: { ...values, academicYear: "2090/2091", start: date("2090-07-01"), end: date("2090-12-31") } })
+    assert.equal((await request(limited.cookie, undefined, origin, semesterPath(draft.id))).status, 404)
+    const binary = await request(limited.cookie, undefined, origin, semesterPath(period.id))
+    assert.equal(binary.status, 200)
+    assert.match(binary.headers.get("content-type")!, /spreadsheetml.sheet/)
+    assert.match(binary.headers.get("content-disposition")!, /\.xlsx/)
+    assert.equal(binary.headers.get("cache-control"), "private, no-store")
+    const book = new ExcelJS.Workbook()
+    await book.xlsx.load(Buffer.from(await binary.arrayBuffer()) as unknown as Parameters<typeof book.xlsx.load>[0])
+    assert.deepEqual(book.worksheets.map(sheet => sheet.name), ["Ringkasan", "Detail"])
+    assert.equal(book.getWorksheet("Ringkasan")!.getCell("C8").value, "Inactive with history")
+    const detail = book.getWorksheet("Detail")!
+    assert.equal(detail.rowCount, 7 + direct.dates.length * 3)
+    assert.equal(detail.getCell("F8").value, "Original holiday note")
+    assert.equal(detail.getCell("E8").value, "Hari libur")
+    assert.equal((detail.getCell(`A${detail.rowCount}`).value as Date).toISOString().slice(0, 10), values.end)
+    const archived = await db.academicPeriod.create({ data: { academicYear: `${year - 2}/${year - 1}`, semester: "Ganjil", start: date(`${year - 2}-07-01`), end: date(`${year - 2}-12-31`), status: "ARCHIVED" } })
+    assert.equal((await request(limited.cookie, undefined, origin, semesterPath(archived.id))).status, 200)
+    assert.equal(await businessRows(), beforeExports, "Export must never change attendance, roster or notes")
+    await db.userRole.deleteMany({ where: { userId: limited.id } })
+    assert.equal((await request(limited.cookie, undefined, origin, semesterPath(period.id))).status, 403)
     await db.userRole.deleteMany({ where: { userId: manager.id } })
     assert.equal((await request(manager.cookie, save)).status, 403, "Revocation must take effect without a new session")
-    assert.equal(await db.attendance.count(), 2)
-    assert.equal(await db.student.count(), 1)
+    assert.equal(await db.attendance.count(), 4)
+    assert.equal(await db.student.count(), 3)
   } finally {
     if (server?.pid) {
       const stopped = once(server, "exit").catch(() => {})

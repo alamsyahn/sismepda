@@ -69,6 +69,11 @@ by activation. BOS follows its financial year independently.
 
 ## Reporting
 
+Semester XLSX downloads on Rekap Kelas and Export Data use one registered active
+or archived period's complete inclusive dates and contain Ringkasan/Detail tabs;
+see [attendance reporting](attendance-reporting.md#rekap-semester-xlsx). Unlike the
+legacy all-history CSV, this download requires a registered semester.
+
 `/rekap-siswa` and its CSV export share the same inclusive semester date filter.
 The default is ACTIVE, `period=all` explicitly selects all history, and an active
 or archived period id selects that range. Draft ids are rejected. Without any

@@ -170,6 +170,51 @@ Semua also reset the pending/error state so no absence parent stays active.
 
 ## Reporting rules
 
+### Rekap semester XLSX
+
+**Rekap Kelas** dan **Pusat Export Data** menyediakan kartu **Rekap satu semester
+(XLSX)**. Pilih satu kelas dan satu periode akademik aktif/arsip; unduhan memakai
+seluruh rentang tanggal periode, tidak mengikuti batas 31 hari rekap bulanan atau
+filter pencarian siswa. Periode persiapan dan `period=all` ditolak. Jika belum ada
+periode aktif/arsip, daftarkan melalui Periode Akademik terlebih dahulu.
+
+File memiliki tepat dua tab:
+
+- **Ringkasan**: No, NIS, nama siswa, jumlah hari Sakit, Izin, Alfa dan Dispen,
+  serta total hari untuk masing-masing alasan.
+- **Detail**: setiap tanggal kalender dan siswa, hari, status rekap, catatan
+  absensi asli, keterangan hari, dan status yang tersimpan. Tanggal terakhir
+  semester selalu disertakan. Catatan panjang memakai baris **Lanjutan catatan**
+  agar teks tetap utuh dan terlihat, tanpa menambah hitungan kejadian.
+
+Libur mengikuti kalender sekolah yang sama (termasuk libur berulang dan hari
+masuk khusus). Libur tidak dihitung sebagai ketidakhadiran; jika ada rekaman lama
+yang bertentangan, catatan dan status aslinya tetap terlihat. Tanpa baris absensi,
+status **Belum tercatat** membedakan kelas yang belum menginput dan siswa yang
+belum terisi pada input parsial. Tanggal setelah tanggal sekolah saat unduhan
+berstatus **Belum berlangsung** dan tidak dihitung. Kekosongan tidak pernah
+diubah menjadi Hadir atau Alfa.
+
+Daftar menggunakan kelas siswa saat ini, termasuk siswa nonaktif yang mempunyai
+catatan pada kelas/rentang terpilih. Perpindahan kelas historis belum dapat
+direkonstruksi (TD-006); keterbatasan ini tertulis pada kartu dan workbook.
+Pembacaan periode, roster, kalender dan absensi memakai satu transaksi read-only
+`RepeatableRead`; tidak ada mutasi data atau perubahan schema.
+
+GET `/api/class-recap/semester` mengembalikan kelas dalam scope **export** dan
+periode aktif/arsip. GET `/api/class-recap/semester/export?classId=...&period=...`
+menghasilkan XLSX. Keduanya memerlukan `attendance.export.*` terkini; hak baca
+laporan tidak memberi hak ekspor. Scope dicek lagi saat mengunduh. Berkas memakai
+cache privat/no-store, nama kelas/semester/rentang pada nama file, string literal
+untuk data pengguna, filter Excel, judul beku, teks terbungkus dan header cetak.
+
+Verifikasi: `tests/semester-attendance.test.ts` (tanggal penuh, tahun kabisat,
+ringkasan/detail, catatan panjang, nilai literal dan struktur XLSX) serta
+`tests/academic-period-http.integration.test.ts` (unduhan biner aplikasi, kalender,
+siswa nonaktif, scope, revocation, periode tidak valid/arsip dan preservasi data).
+
+### Rekap lainnya
+
 Rekap Siswa dan ekspor CSV-nya mendukung pemilih semester aktif, arsip periode,
 atau seluruh riwayat. Jumlah kumulatif dibatasi rentang inklusif periode yang
 dipilih; tanggal status menyesuaikan rentang yang sama. Sebelum periode pertama

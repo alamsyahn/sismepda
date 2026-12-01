@@ -14,6 +14,7 @@ import { useSchoolTimeZone } from "@/components/school-time-zone-provider"
 import { grades_list, type AbsentStudent, type ClassRecord } from "@/lib/dashboard-data"
 import { ExportButton } from "@/components/export/export-button"
 import { ClassPeriodRecap } from "@/components/rekap/class-period-recap"
+import { SemesterAttendanceExport } from "@/components/rekap/semester-attendance-export"
 import { ClassAbsenteeDetail } from "@/components/rekap/class-absentee-detail"
 import { indexAbsenteesByClass } from "@/lib/class-absentees"
 import {
@@ -98,6 +99,7 @@ function RekapKelasView() {
   return <PageContainer>
     <PageHeading title="Rekap Kelas" description={mode === "daily" ? `Rincian kehadiran dan status input pada ${formatSchoolDate(parseSchoolDate(date) ?? today())}.` : "Rekap ketidakhadiran siswa berdasarkan kelas dan rentang tanggal."}
       action={mode === "daily" ? <><DateFilter value={date} onChange={setDate} ariaLabel="Tanggal rekap kelas"/><ExportButton type="attendance_classes" params={{ date, grade, query }}/></> : undefined}/>
+    <SemesterAttendanceExport />
     <div className="mb-5 flex w-fit flex-wrap rounded-xl bg-muted p-1">
       <ModeButton active={mode === "daily"} onClick={() => applyView({ mode: "daily", classId: null })} icon={<CalendarDays/>}>Ringkasan Harian</ModeButton>
       <ModeButton active={mode === "cumulative"} onClick={() => applyView({ mode: "cumulative", classId: selectedClassId })} icon={<ListChecks/>}>Kumulatif</ModeButton>

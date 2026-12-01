@@ -124,6 +124,12 @@ permissions; raw transition snapshots are not exposed to report readers.
 
 ### Nested route guards
 
+GET `/api/class-recap/semester` (options) and
+`/api/class-recap/semester/export` (XLSX) require current `attendance.export.*`
+scope independently of report-read rights. Class choices and exported records
+use that operation's class filter; active/archived period labels disclose no
+raw transition snapshots. Missing/out-of-scope classes return the same 404.
+
 A Next.js layout guard covers every child route, so the guard on `/pengaturan`
 must be the **union** of what its children need — otherwise an RBAC manager
 without `school.settings.read` cannot reach `/pengaturan/akses` at all.
