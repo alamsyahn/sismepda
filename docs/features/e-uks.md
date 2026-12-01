@@ -1169,6 +1169,25 @@ age outside the reference range.
 
 ## Portal E-UKS
 
+### SIPINTAR
+
+SIPINTAR rebrands the existing portal on the same `uks.smpn2blitar.sch.id` origin.
+`GET /api/e-uks/portal/me` resolves current database RBAC into UI capabilities
+and reads the active student linked to the authenticated account. It accepts no
+query parameters. Counseling reply capability still requires both membership
+in `tim_konseling` and its explicit manage permission.
+
+`GET /api/e-uks/portal/student?section=card|visits|measurements` accepts no student
+identifier and rejects extra/duplicate query parameters. It binds reads to the
+active account's linked active student on every request. Visits and measurements
+are limited to the latest 50 records. Card rendering uses an existing, unrevoked
+SP3 credential only when its derived hash matches the stored short token hash;
+it never issues, rotates, or modifies credentials. All responses remain private,
+no-store, and use the existing portal CORS policy. No new schema or migration.
+
+`tests/sipintar-http.integration.test.ts` exercises these HTTP boundaries on the
+guarded local development database; normal test runs skip this DB integration.
+
 The public portal at `uks.smpn2blitar.sch.id` reads the nutrition snapshot
 through `/api/e-uks/portal/nutrition`. The API requires
 `euks.measurements.read` and returns the five category counts for the school
