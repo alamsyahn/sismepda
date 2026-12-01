@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { z } from "zod"
-import { authFailureResponse } from "@/lib/api-errors"
+import { ApiError, authFailureResponse } from "@/lib/api-errors"
+import { lockAcademicPeriod } from "@/lib/server-academic-period"
 import { prisma } from "@/lib/prisma"
 import { requireAnyPermission, requirePermission } from "@/lib/rbac-access"
 import {
@@ -124,8 +125,13 @@ export async function PUT(request: Request) {
     const data = attendanceStatusColors === undefined
       ? plain
       : { ...plain, attendanceStatusColors: serializeStatusColors(attendanceStatusColors) }
-    const setting = await prisma.schoolSetting.upsert({
-      where: { id: "default" }, update: data, create: { ...data, id: "default" }, select: settingSelect,
+    const setting = await prisma.$transaction(async tx => {
+      await lockAcademicPeriod(tx)
+      const active = await tx.academicPeriod.findFirst({ where: { status: "ACTIVE" } })
+      if (active && ((body.academicYear !== undefined && body.academicYear !== active.academicYear) || (body.semester !== undefined && body.semester !== active.semester))) {
+        throw new ApiError(409, "Periode aktif sudah berubah atau dikelola melalui Periode Akademik. Muat ulang Pengaturan sebelum menyimpan.")
+      }
+      return tx.schoolSetting.upsert({ where: { id: "default" }, update: data, create: { ...data, id: "default" }, select: settingSelect })
     })
     return NextResponse.json(settingResponse(setting))
   } catch (error) {

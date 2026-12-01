@@ -137,6 +137,7 @@ test("group Administrasi memuat tujuan administratif dengan permission-nya", () 
   assert.ok(group, "group Administrasi harus ada di navigasi utama")
   assert.deepEqual(group.children.map((child) => child.href), [
     "/pengaturan",
+    "/pengaturan/periode-akademik",
     "/pengaturan/pengguna",
     "/pengaturan/akun-siswa",
     "/pengaturan/akses",

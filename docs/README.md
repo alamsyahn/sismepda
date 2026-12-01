@@ -22,6 +22,7 @@ This directory is the canonical description of the system as it works now. Start
 | Student master data, profiles, history, violation points | [Students](features/students.md) | `/siswa`, `/siswa/[studentId]` |
 | Teacher accounts, directory, employment, subjects, schedules, duties, homerooms | [Teachers and homerooms](features/teachers-homerooms.md) | `/guru`, `/guru/[teacherId]`, `/wali-kelas/input` |
 | Personal profile, passwords, photos, site/app settings and branding | [Profiles and settings](features/profiles-settings.md) | `/profil`, `/pengaturan` |
+| Semester preparation, preview, activation, transition evidence and historical report selection | [Academic periods](features/academic-periods.md) | `/pengaturan/periode-akademik` |
 | Teacher links, 19-item review, weighted supervision dashboard and audit | [Workbook supervision](features/workbook-supervision.md) | `/supervisi-buku-kerja` |
 | Budget, categories, realization entries, document URLs and delegated rights | [BOS](features/bos.md) | `/bos` |
 | Location tree, item types, quantities/condition, photos, history and delegated rights | [Sarpras](features/sarpras.md) | `/sarpras` |

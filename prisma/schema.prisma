@@ -1621,6 +1621,34 @@ model FitnessResult {
 }
 
 
+model AcademicPeriod {
+  id String @id @default(cuid())
+  academicYear String
+  semester String
+  start DateTime @db.Date
+  end DateTime @db.Date
+  status String @default("DRAFT")
+  version Int @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  transitions AcademicPeriodTransition[]
+  @@unique([academicYear, semester])
+  @@index([start, end])
+}
+
+/// Immutable transition evidence. No medical data or credentials are copied here.
+model AcademicPeriodTransition {
+  id String @id @default(cuid())
+  periodId String
+  actorId String
+  actorName String
+  reason String
+  snapshot Json
+  createdAt DateTime @default(now())
+  period AcademicPeriod @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  @@index([periodId, createdAt])
+}
+
 model KsPeriod {
   id String @id @default(cuid())
   year String

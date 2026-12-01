@@ -4,6 +4,7 @@ import { sortClasses } from "@/lib/class-order"
 import { prisma } from "@/lib/prisma"
 import { getClassScopeFor } from "@/lib/rbac-class-access"
 import { pageCan, requirePageAnyPermission } from "@/lib/page-guards"
+import { readAcademicPeriodOptions } from "@/lib/server-academic-period"
 
 const EXPORT_KEYS = [
   "students.master.export",
@@ -43,7 +44,7 @@ export default async function ExportDataPage() {
   return (
     <PageContainer>
       <PageHeading title="Pusat Export Data" description="Pilih data, filter, dan delimiter lalu download dalam format CSV." />
-      <ExportCenter abilities={abilities} classes={classes} />
+      <ExportCenter abilities={abilities} classes={classes} periods={abilities.attendance ? await readAcademicPeriodOptions() : []} />
     </PageContainer>
   )
 }

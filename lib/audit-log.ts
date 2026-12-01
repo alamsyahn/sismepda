@@ -4,6 +4,7 @@ import type { RbacAuditAction, RbacAuditEntity } from "@/lib/rbac-audit"
 
 /** Entities tracked in the audit trail. Extend as other features adopt it. */
 export type AuditEntity =
+  | "AcademicPeriod"
   | "StudentQrCredential"
   | "TeacherWorkbook"
   | "TeacherWorkbookItemStatus"
@@ -51,6 +52,8 @@ export type AuditEntity =
   | RbacAuditEntity
 
 export type AuditAction =
+  | "ACADEMIC_PERIOD_SAVED"
+  | "ACADEMIC_PERIOD_ACTIVATED"
   | "WORSHIP_ATTENDANCE_CORRECTED"
   | "EUKS_DOCUMENT_CREATED"
   | "EUKS_DOCUMENT_UPDATED"

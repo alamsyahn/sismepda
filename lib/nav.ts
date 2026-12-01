@@ -483,6 +483,13 @@ function administrationGroup(): NavGroup {
         ],
       },
       {
+        title: "Periode Akademik",
+        href: "/pengaturan/periode-akademik",
+        icon: CalendarClock,
+        description: "Persiapan dan pergantian semester sekolah",
+        permissions: ["school.settings.read"],
+      },
+      {
         title: "Pengguna",
         href: "/pengaturan/pengguna",
         icon: UserCog,

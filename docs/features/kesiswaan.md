@@ -7,6 +7,11 @@ Halaman: `/kesiswaan`, `/kesiswaan/ekstrakurikuler`, detail
 
 ## Mulai menggunakan
 
+Aktivasi [Periode Akademik](academic-periods.md) memastikan periode Kesiswaan
+tujuan tersedia. Pengelola dapat memilih menyalin program, pembina aktif dan
+anggota aktif yang belum diakhiri; pertemuan/presensi/prestasi/evaluasi tidak
+disalin. Periode tujuan yang sudah berisi program/prestasi tidak ditimpa.
+
 Admin Sistem dapat membuka modul langsung. Tambah periode dengan tahun ajaran,
 semester dan batas tanggal; lalu tambah program, pembina dari guru aktif, serta
 anggota dari Data Master. Tidak ada data contoh yang dimasukkan oleh migrasi.

@@ -115,6 +115,13 @@ Additional rules enforced by the endpoint:
 
 ## Surface policy model
 
+`/pengaturan/periode-akademik` and GET `/api/admin/academic-periods` require
+`school.settings.read`. POST requires both read and update; preview/activation
+with extracurricular copying also require `kesiswaan.manage`. Same-origin and
+current database grants are checked before changes. Period labels exposed by
+attendance reports keep those reports' existing class scopes and separate export
+permissions; raw transition snapshots are not exposed to report readers.
+
 ### Nested route guards
 
 A Next.js layout guard covers every child route, so the guard on `/pengaturan`

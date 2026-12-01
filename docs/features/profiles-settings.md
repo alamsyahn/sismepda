@@ -6,6 +6,12 @@ Every authenticated user can view/update their own name, email/NIP and phone at 
 
 ## School and application settings
 
+Tahun ajaran/semester ditampilkan read-only pada formulir pengaturan dan dikelola
+melalui [Periode Akademik](academic-periods.md). Setelah inisialisasi periode,
+API pengaturan menolak perubahan identitas periode yang tidak cocok dengan
+periode aktif; penyimpanan pengaturan lama tidak dapat membatalkan pergantian
+semester yang baru berlangsung.
+
 `/pengaturan` and `/api/admin/settings` are ADMIN-only. The singleton `SchoolSetting(default)` controls website title, application name/full name, school name/NPSN, academic year/semester, school IANA timezone, attendance time fields, global teacher class access, attendance status colors, favicon and app logo. The timezone defaults to `Asia/Jakarta`, accepts valid names such as `Asia/Makassar` and `Asia/Jayapura`, and controls timestamp display and the definition of “today”; it never changes business date-only values. Logo/favicon validation uses image signatures and rejects SVG; binary data is stored in PostgreSQL. Their size limits come from the `branding.app.logo` and `branding.favicon` upload slots. `/pengaturan` also hosts **Pengaturan Unggah**, which lists every configurable upload slot from the registry and requires `school.upload_policy.read` to view and `school.upload_policy.update` to change; see [Upload architecture](../architecture/uploads.md). Public branding endpoints support login/metadata rendering, while writes remain ADMIN-only.
 
 The page also manages the school holiday calendar and invokes database

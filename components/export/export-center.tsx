@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import type { AcademicPeriodView } from "@/lib/academic-period"
 import { BookOpenCheck, CalendarOff, Contact, School, UserRoundCog, Users } from "lucide-react"
 import { CsvDelimiterField } from "@/components/csv-delimiter-field"
 import { ExportButton } from "@/components/export/export-button"
@@ -73,10 +74,11 @@ function ExportCard({
   )
 }
 
-export function ExportCenter({ abilities, classes }: { abilities: ExportAbilities; classes: Option[] }) {
+export function ExportCenter({ abilities, classes, periods = [] }: { abilities: ExportAbilities; classes: Option[]; periods?: AcademicPeriodView[] }) {
   const { today } = useSchoolTimeZone()
   const schoolToday = today()
   const [delimiter, setDelimiter] = useState(",")
+  const [period, setPeriod] = useState("active")
   const [studentClass, setStudentClass] = useState("all")
   const [studentStatus, setStudentStatus] = useState("all")
   const [teacherStatus, setTeacherStatus] = useState("all")
@@ -125,12 +127,13 @@ export function ExportCenter({ abilities, classes }: { abilities: ExportAbilitie
         ) : null}
 
         {abilities.attendance ? (
-        <ExportCard icon={BookOpenCheck} title="Rekap Siswa" description="Akumulasi status kehadiran siswa dan status pada tanggal yang dipilih.">
+        <ExportCard icon={BookOpenCheck} title="Rekap Siswa" description="Akumulasi sesuai periode yang dipilih. Tanpa periode aktif terdaftar, pilihan semester aktif memakai seluruh riwayat.">
+          <FieldSelect label="Periode rekap" value={period} onChange={setPeriod} options={[{ value: "active", label: "Semester aktif" }, { value: "all", label: "Seluruh riwayat" }, ...periods.map(p => ({ value: p.id, label: `${p.academicYear} · ${p.semester}` }))]} />
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-2"><Label htmlFor="student-recap-date">Tanggal status</Label><Input id="student-recap-date" type="date" value={recapDate} onChange={(event) => setRecapDate(event.target.value)} /></div>
             <FieldSelect label="Kelas" value={recapClass} onChange={setRecapClass} options={classOptions} />
           </div>
-          <ExportButton type="attendance_students" params={{ delimiter, date: recapDate, class: recapClass }} />
+          <ExportButton type="attendance_students" params={{ delimiter, date: recapDate, class: recapClass, period }} />
         </ExportCard>
         ) : null}
 

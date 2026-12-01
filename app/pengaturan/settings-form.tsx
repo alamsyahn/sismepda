@@ -1,5 +1,7 @@
 "use client"
 
+import Link from "next/link"
+
 import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Download, ImageIcon, Loader2, Save, Upload } from "lucide-react"
@@ -189,11 +191,12 @@ export default function SettingsForm({ canReadUploadPolicy = false }: { canReadU
             </div>
             <div className="space-y-2">
               <Label htmlFor="tahun">Tahun Ajaran</Label>
-              <Input id="tahun" value={academicYear} onChange={(e) => setAcademicYear(e.target.value)} className="bg-card" />
+              <Input id="tahun" value={academicYear} readOnly className="bg-muted" />
             </div>
             <div className="space-y-2">
               <Label htmlFor="semester">Semester</Label>
-              <Input id="semester" value={semester} onChange={(e) => setSemester(e.target.value)} className="bg-card" />
+              <Input id="semester" value={semester} readOnly className="bg-muted" />
+              <Link href="/pengaturan/periode-akademik" className="text-sm text-primary underline">Kelola periode dan pergantian semester</Link>
             </div>
             <div className="space-y-2 sm:col-span-2">
               <Label htmlFor="time-zone">Zona Waktu Sekolah</Label>

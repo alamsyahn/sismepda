@@ -54,6 +54,10 @@ Only verified, unresolved engineering liabilities are listed here.
 
 ## TD-006 — Student attendance history has no class snapshot
 
+Academic-period transitions now preserve a boundary roster snapshot, but this
+does not reconstruct past transfers or change historical class-scope queries.
+Effective-dated enrollment and the exit criteria below are still outstanding.
+
 - **Area / severity:** Data integrity/reporting — **Medium**
 - **Current condition:** `Attendance` links a student and day, while profile history displays the student's current class; there is no enrollment history or class-at-attendance snapshot.
 - **Evidence:** `prisma/schema.prisma` (`Student`, `AttendanceDay`, `Attendance`); `lib/server-student-profile.ts`.

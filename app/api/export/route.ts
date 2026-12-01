@@ -8,6 +8,8 @@ import { requireClassScopeFor, type ClassScope } from "@/lib/rbac-class-access"
 import { ApiError, authFailureResponse } from "@/lib/api-errors"
 import { requirePermission } from "@/lib/rbac-access"
 import { HOLIDAY_KIND_LABELS, WEEKDAY_NAMES, isWeekdayIndex } from "@/lib/holiday-rules"
+import { attendancePeriodWhere, resolveAttendancePeriod } from "@/lib/server-academic-period"
+import { clampDateToPeriod } from "@/lib/academic-period"
 
 /**
  * Permission yang dituntut tiap jenis ekspor.
@@ -117,8 +119,10 @@ async function exportHolidays(params: URLSearchParams, delimiter: string) {
 }
 
 async function exportStudentAttendance(params: URLSearchParams, delimiter: string, scope: ClassScope, timeZone: string) {
+  const period = await resolveAttendancePeriod(params.get("period"))
   const input = params.get("date")
-  const dateValue = input === null ? todayInSchoolTimeZone(undefined, timeZone) : parseSchoolDate(input)
+  const parsedDate = input === null ? todayInSchoolTimeZone(undefined, timeZone) : parseSchoolDate(input)
+  const dateValue = parsedDate ? parseSchoolDate(clampDateToPeriod(parsedDate, period)) : null
   if (!dateValue) throw new ApiError(400, "Tanggal tidak valid")
   const date = toPrismaDate(dateValue)
   const className = normalized(params.get("class"))
@@ -129,12 +133,12 @@ async function exportStudentAttendance(params: URLSearchParams, delimiter: strin
       active: true,
       schoolClass: { ...classWhere, ...(className ? { name: className } : {}) },
     },
-    include: { schoolClass: true, attendances: { include: { attendanceDay: true } } },
+    include: { schoolClass: true, attendances: { where: { attendanceDay: attendancePeriodWhere(period) }, include: { attendanceDay: true } } },
     orderBy: [{ schoolClass: { name: "asc" } }, { name: "asc" }],
   })
   const rows = students.filter((student) => includesQuery([student.nis, student.nisn, student.name, student.schoolClass.name], query))
 
-  return csvDownload(`rekap-siswa-${dateValue}.csv`, [
+  return csvDownload(`rekap-siswa-${period ? `${period.academicYear.replace("/", "-")}-${period.semester}-` : "seluruh-riwayat-"}${dateValue}.csv`, [
     ["NIS", "NISN", "Nama Lengkap", "Kelas", "Hadir", "Sakit", "Izin", "Dispensasi", "Alfa", `Status ${dateValue}`],
     ...rows.map((student) => {
       const count = (status: string) => student.attendances.filter((attendance) => attendance.status === status).length

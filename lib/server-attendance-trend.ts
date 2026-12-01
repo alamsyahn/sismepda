@@ -14,6 +14,8 @@ import {
 } from "@/lib/attendance-trend"
 import { differenceInSchoolDays, eachSchoolDate, fromPrismaDate, parseSchoolDate, todayInSchoolTimeZone, toPrismaDate } from "@/lib/school-date"
 import { readHolidayDates } from "@/lib/server-holidays"
+import { readAcademicSemesterContext } from "@/lib/server-academic-period"
+import { clampDateToPeriod } from "@/lib/academic-period"
 
 const MAX_RANGE_DAYS = 800
 
@@ -28,16 +30,15 @@ export async function readAttendanceTrend(
   timeZone: string,
 ): Promise<{ ok: true; data: TrendResponse } | { ok: false; status: number; error: string }> {
   const granularity: TrendGranularity = isTrendGranularity(params.granularity) ? params.granularity : "harian"
-  const setting = await prisma.schoolSetting.findUnique({
-    where: { id: "default" }, select: { academicYear: true, semester: true },
-  })
-  const semesterStart = setting ? semesterStartValue(setting) : null
+  const academic = await readAcademicSemesterContext()
+  const setting = academic.setting
+  const semesterStart = academic.start ?? (setting ? semesterStartValue(setting) : null)
   if (granularity === "semester" && !semesterStart) {
     return { ok: false, status: 409, error: "Tahun ajaran pada Pengaturan belum valid, sehingga awal semester tidak dapat ditentukan" }
   }
 
   const today = todayInSchoolTimeZone(undefined, timeZone)
-  const fallback = defaultRange(granularity, today, semesterStart)
+  const fallback = defaultRange(granularity, granularity === "semester" && academic.start && academic.end ? clampDateToPeriod(today, { start: academic.start, end: academic.end }) : today, semesterStart)
   const from = granularity === "semester" ? fallback.from : (params.from?.trim() || fallback.from)
   const to = granularity === "semester" ? fallback.to : (params.to?.trim() || fallback.to)
   const fromSchoolDate = parseSchoolDate(from)

@@ -4,6 +4,10 @@ PostgreSQL is the only durable store. Prisma 7 uses `@prisma/adapter-pg`; `lib/d
 
 ## Domain ownership
 
+- Academic calendar: `AcademicPeriod` (unique year/semester, one active period)
+  and immutable `AcademicPeriodTransition` evidence. Date-only ranges do not
+  reassign historic attendance; see [Academic periods](../features/academic-periods.md).
+
 - Identity/school: `User`, `SchoolClass`, `SchoolSetting`, `SchoolHoliday`.
   `SchoolHoliday.kind` (`HolidayKind`) selects how a row is read: `SINGLE` and
   `SCHOOL_DAY` use `date`, `RECURRING` uses `weekday` plus `startDate`/`endDate`

@@ -2,7 +2,8 @@ import { PageContainer, PageHeading } from "@/components/layout/page-container"
 import { EuksClassMonitoringDashboard } from "@/components/e-uks/euks-class-monitoring-dashboard"
 import { EuksClassPrintAction } from "@/components/e-uks/euks-class-print"
 import { requirePagePermission } from "@/lib/page-guards"
-import { prisma } from "@/lib/prisma"
+import { readAcademicSemesterContext } from "@/lib/server-academic-period"
+import { clampDateToPeriod } from "@/lib/academic-period"
 import { readClassMonitoring, readEuksClassOptions } from "@/lib/server-euks"
 import { readSchoolName } from "@/lib/server-whatsapp"
 import { readSchoolTimeZone } from "@/lib/server-school-time-zone"
@@ -45,17 +46,15 @@ export default async function PantauanKesehatanKelasPage({ searchParams }: Props
     },
   })
 
-  const [classes, timeZone, setting, schoolName] = await Promise.all([
+  const [classes, timeZone, academic, schoolName] = await Promise.all([
     readEuksClassOptions(),
     readSchoolTimeZone(),
-    prisma.schoolSetting.findUnique({
-      where: { id: "default" },
-      select: { academicYear: true, semester: true },
-    }),
+    readAcademicSemesterContext(),
     readSchoolName(),
   ])
 
-  const semesterStart = setting ? semesterStartValue(setting) : null
+  const setting = academic.setting
+  const semesterStart = academic.start ?? (setting ? semesterStartValue(setting) : null)
   const semesterAvailable = semesterStart !== null
   // Periode "semester" tanpa awal semester yang valid akan menghasilkan rentang
   // tebakan, jadi turunkan ke default alih-alih menampilkan angka yang tidak
@@ -64,7 +63,7 @@ export default async function PantauanKesehatanKelasPage({ searchParams }: Props
     view.granularity === "semester" && !semesterAvailable ? "bulanan" : view.granularity
 
   const today = todayInSchoolTimeZone(undefined, timeZone)
-  const fallback = defaultRange(granularity, today, semesterStart)
+  const fallback = defaultRange(granularity, granularity === "semester" && academic.start && academic.end ? clampDateToPeriod(today, { start: academic.start, end: academic.end }) : today, semesterStart)
   // `defaultRange()` bekerja dengan string biasa; parse ulang agar rentangnya
   // kembali menjadi SchoolDate bermerek sebelum dipakai query dan agregasi.
   const fallbackFrom = parseSchoolDate(fallback.from)

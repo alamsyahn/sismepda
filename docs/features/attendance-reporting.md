@@ -170,8 +170,15 @@ Semua also reset the pending/error state so no absence parent stays active.
 
 ## Reporting rules
 
+Rekap Siswa dan ekspor CSV-nya mendukung pemilih semester aktif, arsip periode,
+atau seluruh riwayat. Jumlah kumulatif dibatasi rentang inklusif periode yang
+dipilih; tanggal status menyesuaikan rentang yang sama. Sebelum periode pertama
+didaftarkan, perilaku seluruh riwayat dipertahankan. Tren semester mengikuti
+tanggal periode terdaftar, dengan fallback pengaturan lama sebelum inisialisasi.
+Lihat [Periode Akademik](academic-periods.md) untuk aktivasi dan batas sejarah kelas.
+
 - Dashboard attendance percentage is HADIR divided by all **recorded statuses**, not registered students. Completion is complete classes divided by accessible classes.
-- Daily school recap shows class/status summaries and absence ranking. The trend API supports daily, weekly, monthly and “since semester start” ranges, count/percentage displays, comparison with the immediately preceding equal-length range, holidays, future/no-data days and known missing records. Semester starts are derived from academic year plus semester (July 1 or January 1).
+- Daily school recap shows class/status summaries and absence ranking. The trend API supports daily, weekly, monthly and “since semester start” ranges, count/percentage displays, comparison with the immediately preceding equal-length range, holidays, future/no-data days and known missing records. Semester ranges use the registered active dates; before registration, the start is derived from academic year plus semester (July 1 or January 1).
 - Class recap has daily, cumulative and calendar/matrix views. A requested period is inclusive and limited to 31 days. Holidays override attendance; missing row on a submitted partial day remains “Belum diinput”. XLSX export includes all students regardless of UI absence filtering.
 - Student recap lists daily student status and links to profiles.
 - WhatsApp output provides absent/unfilled students and incomplete-class summaries; `S/I/A/D/?` are the compact symbols. It produces copyable text only—there is no WhatsApp API integration.
