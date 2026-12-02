@@ -1171,7 +1171,11 @@ age outside the reference range.
 
 ### SIPINTAR
 
-SIPINTAR rebrands the existing portal on the same `uks.smpn2blitar.sch.id` origin.
+SIPINTAR uses `sipintar.smpn2blitar.sch.id`; the legacy `uks.smpn2blitar.sch.id`
+redirects permanently while preserving the path and query string. Both exact
+HTTPS origins remain accepted by portal CORS and write checks so already-open
+legacy clients continue working. Login destinations for either portal root
+are normalized to the SIPINTAR origin. Other origins remain denied.
 `GET /api/e-uks/portal/me` resolves current database RBAC into UI capabilities
 and reads the active student linked to the authenticated account. It accepts no
 query parameters. Counseling reply capability still requires both membership
@@ -1188,7 +1192,7 @@ no-store, and use the existing portal CORS policy. No new schema or migration.
 `tests/sipintar-http.integration.test.ts` exercises these HTTP boundaries on the
 guarded local development database; normal test runs skip this DB integration.
 
-The public portal at `uks.smpn2blitar.sch.id` reads the nutrition snapshot
+The public portal at `sipintar.smpn2blitar.sch.id` reads the nutrition snapshot
 through `/api/e-uks/portal/nutrition`. The API requires
 `euks.measurements.read` and returns the five category counts for the school
 and each grade. The portal camera uses `/api/e-uks/portal/scan` to create a UKS draft,

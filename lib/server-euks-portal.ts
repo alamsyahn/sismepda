@@ -1,10 +1,11 @@
 import { ApiError, describeAuthFailure } from "@/lib/api-errors"
-import { EUKS_PORTAL_ORIGIN } from "@/lib/euks-portal"
+import { isEuksPortalOrigin } from "@/lib/euks-portal"
 
 function responseHeaders(request: Request) {
   const headers = new Headers({ "Cache-Control": "private, no-store", Vary: "Origin" })
-  if (request.headers.get("origin") === EUKS_PORTAL_ORIGIN) {
-    headers.set("Access-Control-Allow-Origin", EUKS_PORTAL_ORIGIN)
+  const origin = request.headers.get("origin")
+  if (isEuksPortalOrigin(origin)) {
+    headers.set("Access-Control-Allow-Origin", origin)
     headers.set("Access-Control-Allow-Credentials", "true")
   }
   return headers
@@ -18,7 +19,7 @@ export function portalOptions(request: Request) {
 }
 
 export function verifyPortalWrite(request: Request) {
-  if (request.headers.get("origin") !== EUKS_PORTAL_ORIGIN) {
+  if (!isEuksPortalOrigin(request.headers.get("origin"))) {
     throw new ApiError(403, "Permintaan ditolak.")
   }
 }
