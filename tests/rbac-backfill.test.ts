@@ -205,7 +205,7 @@ test("template: Pengurus UKS/BOS/Sarpras tidak mendapat delete/config destruktif
   const uks = getRoleTemplate("pengurus_uks")!.permissionKeys
   assert.ok(uks.includes("euks.visits.create") && uks.includes("euks.complaint_options.read"))
   assert.ok(uks.includes("euks.documents.read"))
-  assert.deepEqual(uks.filter(key => key.endsWith(".manage")), ["euks.documents.manage"])
+  assert.deepEqual(uks.filter(key => key.endsWith(".manage")), ["euks.documents.manage", "euks.magazines.manage"])
   const bos = getRoleTemplate("pengurus_bos")!.permissionKeys
   // bos.entries.create menutup POST /api/bos/categories di HEAD (hak bos.create yang sama).
   assert.deepEqual([...bos].sort(), ["bos.categories.create", "bos.entries.create", "bos.entries.update", "bos.read"])
