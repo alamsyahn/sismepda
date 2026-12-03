@@ -107,13 +107,14 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     key: "pengurus_uks",
     name: "Pengurus UKS",
     description:
-      "Mencatat kunjungan, pengukuran, dan tindak lanjut absensi sakit di E-UKS. Pengaturan profil/pengurus/fasilitas UKS bukan bawaan.",
+      "Mencatat kunjungan, pengukuran, tindak lanjut absensi sakit, dan mengelola E-Magazine SIPINTAR. Pengaturan profil/pengurus/fasilitas UKS bukan bawaan.",
     isSystem: true,
     isProtected: false,
     permissionKeys: [
       "euks.content.read",
       "euks.documents.read",
       "euks.documents.manage",
+      "euks.magazines.manage",
       "euks.overview.read",
       "euks.visits.read",
       "euks.visits.create",

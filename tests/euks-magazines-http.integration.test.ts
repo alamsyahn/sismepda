@@ -37,9 +37,10 @@ test("local HTTP: magazine publishing, file policy, drafts, conflicts and live R
     Object.entries({ action: "save", id, version: String(version), sourceType: type, sourceUrl: url, title: "Majalah Fiktif " + marker, category: "Pengujian", published: String(published) }).forEach(([key, value]) => result.set(key, value))
     return result
   }
-  async function account(manager: boolean) {
+  async function account(manager: boolean, roleKey?: string) {
+    const assignedRoleId = roleKey ? (await db.role.findUniqueOrThrow({ where: { key: roleKey }, select: { id: true } })).id : manager ? roleId! : undefined
     const user = await db.user.create({ data: { name: "Pengguna Majalah Fiktif", email: `mag-${randomUUID()}@example.invalid`, passwordHash: "disabled", canEditEuks: true,
-      ...(manager ? { rbacRoles: { create: { roleId: roleId! } } } : {}),
+      ...(assignedRoleId ? { rbacRoles: { create: { roleId: assignedRoleId } } } : {}),
     }, select: { id: true } })
     userIds.push(user.id)
     return "authjs.session-token=" + await encode({ secret, salt: "authjs.session-token", token: { sub: user.id, id: user.id }, maxAge: 600 })
@@ -61,6 +62,15 @@ test("local HTTP: magazine publishing, file policy, drafts, conflicts and live R
     roleId = role.id
     const manager = await account(true)
     const denied = await account(false)
+    const officer = await account(false, "pengurus_uks")
+    const officerProfile = await fetch(base + "/api/e-uks/portal/me", { headers: { Cookie: officer, Origin: portalOrigin } })
+    assert.equal(officerProfile.status, 200)
+    assert.equal((await officerProfile.json()).capabilities.magazineManage, true)
+    await status(await request("?manage=1", officer), 200)
+    const officerMagazineId = randomUUID(); magazineIds.push(officerMagazineId)
+    await status(await request("", officer, form(officerMagazineId, 0)), 200)
+    const officerDelete = new FormData(); officerDelete.set("action", "delete"); officerDelete.set("id", officerMagazineId); officerDelete.set("version", "1")
+    await status(await request("", officer, officerDelete), 200)
     const initial = await request()
     assert.equal(initial.status, 200)
     assert.equal(initial.headers.get("access-control-allow-origin"), portalOrigin)

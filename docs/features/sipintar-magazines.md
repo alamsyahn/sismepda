@@ -1,6 +1,6 @@
 # E-Magazine SIPINTAR
 
-Pengelolaan berada di https://sipintar.smpn2blitar.sch.id/admin/majalah. Admin sistem mendapat akses melalui bypass RBAC kanonik. Akun lain membutuhkan `euks.magazines.manage` bersama `euks.content.read`; pemberian izin dilakukan lewat pengaturan akses Sismepda. Tidak ada grant otomatis pada role siswa/guru/pengurus.
+Pengelolaan berada di https://sipintar.smpn2blitar.sch.id/admin/majalah. Admin sistem mendapat akses melalui bypass RBAC kanonik. Peran `pengurus_uks` mendapat `euks.magazines.manage` bersama `euks.content.read` melalui migrasi `20261203030000_pengurus_uks_magazines` dan template role. Izin lain dipertahankan; siswa/guru tidak diberi grant ini. Akun dengan role lain dapat diberi kedua izin melalui pengaturan akses Sismepda.
 
 `GET /api/e-uks/portal/magazines` mengirim katalog publik. `?manage=1` mengirim draf dan batas unggah yang memerlukan izin. `POST` multipart untuk `action=save|delete` memakai cookie Auth.js, origin SIPINTAR/UKS lama yang persis cocok, dan otorisasi database terkini sebelum membaca body. Identitas client tidak menentukan izin. Prefilter proxy dilewati khusus module ini agar body PDF tidak terpotong oleh batas clone proxy 10 MB; setiap handler mengotorisasi sendiri.
 

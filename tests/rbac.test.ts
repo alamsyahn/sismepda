@@ -34,6 +34,15 @@ function subject(roles: readonly RoleSummary[], isTeacher = false): Authorizatio
   return { userId: "user-1", roles, isTeacher }
 }
 
+test("Pengurus UKS receives magazine management and its read dependency", () => {
+  const uks = ROLE_TEMPLATES.find(template => template.key === "pengurus_uks")!
+  assert.ok(uks.permissionKeys.includes("euks.magazines.manage"))
+  assert.ok(uks.permissionKeys.includes("euks.content.read"))
+  for (const key of ["guru", "siswa"]) {
+    assert.equal(ROLE_TEMPLATES.find(template => template.key === key)?.permissionKeys.includes("euks.magazines.manage"), false)
+  }
+})
+
 // --- zero / one / multi role ------------------------------------------------
 
 test("tanpa role sama sekali tidak menghasilkan permission apa pun", () => {
