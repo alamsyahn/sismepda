@@ -530,6 +530,7 @@ export const PERMISSIONS: readonly PermissionDefinition[] = [
   def({ key: "euks.shared_documents.read", resource: "euks.shared_documents", action: "read", module: "euks", label: "Lihat dokumen UKS yang dibagikan" }),
   def({ key: "euks.documents.manage", resource: "euks.documents", action: "manage", module: "euks", label: "Kelola dokumen UKS", dependsOn: ["euks.documents.read"], sensitive: true }),
   def({ key: "euks.content.read", resource: "euks.content", action: "read", module: "euks", label: "Lihat konten profil E-UKS" }),
+  def({ key: "euks.magazines.manage", resource: "euks.magazines", action: "manage", module: "euks", label: "Kelola E-Magazine SIPINTAR", dependsOn: ["euks.content.read"] }),
   def({ key: "euks.overview.read", resource: "euks.overview", action: "read", module: "euks", label: "Lihat ringkasan kesehatan E-UKS" }),
   def({ key: "euks.visits.read", resource: "euks.visits", action: "read", module: "euks", label: "Lihat kunjungan UKS" }),
   def({ key: "euks.visits.create", resource: "euks.visits", action: "create", module: "euks", label: "Catat kunjungan UKS", dependsOn: ["euks.visits.read", "euks.complaint_options.read"] }),

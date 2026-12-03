@@ -1861,3 +1861,23 @@ model EuksDocument {
 
   @@index([shared, updatedAt, id])
 }
+
+/// Public SIPINTAR reading catalogue. Draft assets require content permissions.
+model EuksMagazine {
+  id          String   @id
+  title       String
+  category    String
+  sourceType  String
+  sourceUrl   String?
+  published   Boolean  @default(false)
+  deleted     Boolean  @default(false)
+  pdf         Bytes?
+  pdfName     String?
+  cover       Bytes?
+  coverType   String?
+  version     Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([published, deleted, createdAt, id])
+}

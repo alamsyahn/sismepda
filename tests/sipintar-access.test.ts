@@ -14,3 +14,10 @@ test("scan needs both grants, and general grants never confer counseling members
   assert.equal(sipintarCapabilities(context(["euks.counseling.manage"], true), false).counselingReply, true)
   assert.equal(sipintarCapabilities(context([], true), true).counselingReply, false)
 })
+
+test("magazine management needs both current content grants", () => {
+  assert.equal(sipintarCapabilities(context([]), false).magazineManage, false)
+  assert.equal(sipintarCapabilities(context(["euks.content.read"]), false).magazineManage, false)
+  assert.equal(sipintarCapabilities(context(["euks.magazines.manage"]), false).magazineManage, false)
+  assert.equal(sipintarCapabilities(context(["euks.content.read", "euks.magazines.manage"]), false).magazineManage, true)
+})

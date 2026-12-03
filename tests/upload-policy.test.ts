@@ -238,6 +238,7 @@ const UPLOAD_ROUTES = [
   "app/api/e-uks/hero-logos/[logoId]/logo/route.ts",
   "app/api/sarpras/photos/route.ts",
   "app/api/admin/database/route.ts",
+  "lib/server-euks-magazines.ts",
 ]
 
 test("setiap route unggah menegakkan kebijakan pusat di server", () => {

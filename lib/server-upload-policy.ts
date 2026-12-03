@@ -93,11 +93,15 @@ const MULTIPART_OVERHEAD_BYTES = 64 * 1024
 export async function assertRequestSizeWithinSlot(
   slotKey: string,
   request: Request,
+  additionalSlots: readonly string[] = [],
 ): Promise<ResolvedUploadPolicy> {
   const policy = await getUploadPolicy(slotKey)
+  // Multipart forms may carry independently governed files (PDF + cover).
+  const companionPolicies = await Promise.all(additionalSlots.map(getUploadPolicy))
+  const combinedMaxBytes = policy.maxBytes + companionPolicies.reduce((sum, item) => sum + item.maxBytes, 0)
   const declared = Number(request.headers.get("content-length") ?? 0)
-  if (Number.isFinite(declared) && declared > policy.maxBytes + MULTIPART_OVERHEAD_BYTES) {
-    throw new UploadPolicyError("FILE_TOO_LARGE", tooLargeMessage({ size: declared }, policy), 413)
+  if (Number.isFinite(declared) && declared > combinedMaxBytes + MULTIPART_OVERHEAD_BYTES) {
+    throw new UploadPolicyError("FILE_TOO_LARGE", tooLargeMessage({ size: declared }, { ...policy, maxBytes: combinedMaxBytes }), 413)
   }
   return policy
 }

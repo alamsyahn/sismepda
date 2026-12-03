@@ -1,7 +1,7 @@
 import { ApiError, describeAuthFailure } from "@/lib/api-errors"
 import { isEuksPortalOrigin } from "@/lib/euks-portal"
 
-function responseHeaders(request: Request) {
+export function portalHeaders(request: Request) {
   const headers = new Headers({ "Cache-Control": "private, no-store", Vary: "Origin" })
   const origin = request.headers.get("origin")
   if (isEuksPortalOrigin(origin)) {
@@ -12,7 +12,7 @@ function responseHeaders(request: Request) {
 }
 
 export function portalOptions(request: Request) {
-  const headers = responseHeaders(request)
+  const headers = portalHeaders(request)
   headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
   headers.set("Access-Control-Allow-Headers", "Content-Type")
   return new Response(null, { status: 204, headers })
@@ -25,7 +25,7 @@ export function verifyPortalWrite(request: Request) {
 }
 
 export async function portalResponse(request: Request, work: () => Promise<unknown>) {
-  const headers = responseHeaders(request)
+  const headers = portalHeaders(request)
   try {
     return Response.json(await work(), { headers })
   } catch (error) {

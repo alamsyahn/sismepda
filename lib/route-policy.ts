@@ -22,7 +22,7 @@ const PUBLIC_ROUTES: readonly { path: string; method?: string; reason: string }[
     path: "/login",
     reason: "halaman masuk itu sendiri",
   },
-  ...["nutrition", "counseling", "scan", "me", "student"].map(feature => ({
+  ...["nutrition", "counseling", "scan", "me", "student", "magazines"].map(feature => ({
     path: `/api/e-uks/portal/${feature}`,
     reason: "Handler mengotorisasi sendiri agar klien E-UKS menerima status JSON dan preflight lintas origin.",
   })),
@@ -46,6 +46,8 @@ const PUBLIC_ROUTES: readonly { path: string; method?: string; reason: string }[
  * tidak pernah tanpa sengaja mempublikasikan seluruh subtree di bawahnya.
  */
 export function routePolicy(path: string, method = "GET"): RoutePolicy {
+  // Public published media; the handler checks draft visibility itself.
+  if ((method === "GET" || method === "OPTIONS") && /^\/api\/e-uks\/portal\/magazines\/(?:[0-9a-f-]{36}|legacy-[0-9a-f]{10})\/asset$/.test(path)) return "public"
   for (const route of PUBLIC_ROUTES) {
     if (route.path !== path) continue
     if (route.method && route.method !== method) continue

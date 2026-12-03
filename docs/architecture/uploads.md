@@ -40,6 +40,8 @@ Configured values are rejected unless they are safe integers between `MIN_CONFIG
 | `euks.facility.photo` | E-UKS | image | 2 MB |
 | `euks.hero.image` | E-UKS | image | 2 MB |
 | `euks.hero.logo` | E-UKS | image | 512 KB |
+| `euks.magazine.pdf` | E-UKS | document | 20 MB |
+| `euks.magazine.cover` | E-UKS | image | 2 MB |
 | `sarpras.item.photo` | Sarpras | image | 2 MB |
 | `students.import.csv` | Data Siswa | document | 5 MB |
 | `teachers.import.csv` | Data Guru | document | 5 MB |
@@ -53,6 +55,8 @@ BOS stores document URLs only (`BosDocument.url`) and accepts no file, so it has
 ## Enforcement
 
 Size is checked twice on the server, both before storage:
+
+Magazine multipart forms carry two files. `assertRequestSizeWithinSlot` accepts optional companion slot keys to sum their resolved limits for the request envelope; each file is still checked against its own slot. The magazine reader additionally enforces the summed envelope while consuming the stream, including requests without Content-Length. No size override is accepted from the client.
 
 1. `assertRequestSizeWithinSlot(slotKey, request)` rejects on `content-length` before `formData()` runs, so an oversized body is refused without being buffered.
 2. `assertUploadAllowedForSlot(slotKey, candidate)` validates the actual byte length and the detected type.

@@ -7,6 +7,7 @@ export function sipintarCapabilities(context: AuthorizationContext, hasStudent: 
     scan: context.grants.has("scan.uks.use") && context.grants.has("euks.visits.create"),
     nutrition: context.grants.has("euks.measurements.read"),
     profile: context.grants.has("euks.content.read"),
+    magazineManage: context.grants.has("euks.content.read") && context.grants.has("euks.magazines.manage"),
     counselingReply: context.roles.some(role => role.key === "tim_konseling"
       && role.permissionKeys.includes("euks.counseling.manage")),
   }

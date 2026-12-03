@@ -31,6 +31,15 @@ test("entri publik tidak mempublikasikan subtree di bawahnya", () => {
   assert.equal(isPublicRoute("/app-logo/besar", "GET"), false)
 })
 
+test("magazine handlers receive anonymous requests but unrelated subtrees stay protected", () => {
+  assert.equal(isPublicRoute("/api/e-uks/portal/magazines", "POST"), true)
+  const asset = "/api/e-uks/portal/magazines/00000000-0000-4000-8000-000000000001/asset"
+  assert.equal(isPublicRoute(asset, "GET"), true)
+  assert.equal(isPublicRoute(asset, "OPTIONS"), true)
+  assert.equal(isPublicRoute(asset, "POST"), false)
+  assert.equal(isPublicRoute(asset + "/extra", "GET"), false)
+})
+
 test("modul inti tidak lagi ditapis di lapisan ini", () => {
   // Tapis berbasis role di dalam JWT dihapus pada Phase 4: halaman-halaman ini
   // kini dijaga requirePermission() di server, sehingga pencabutan/pemberian
