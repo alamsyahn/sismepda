@@ -52,3 +52,12 @@ test("modul inti tidak lagi ditapis di lapisan ini", () => {
     assert.equal(isPublicRoute(path), false, `${path} tidak boleh publik`)
   }
 })
+
+test("showcase exposes only read-only editorial routes and never the old protected photo routes", () => {
+  for (const path of ["/api/e-uks/portal/showcase", "/api/e-uks/portal/showcase/hero/fictional-hero/photo", "/api/e-uks/portal/showcase/officer/fictional-officer/photo", "/api/e-uks/portal/showcase/facility/fictional-facility/photo"]) {
+    for (const method of ["GET", "HEAD", "OPTIONS"]) assert.equal(isPublicRoute(path, method), true)
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) assert.equal(isPublicRoute(path, method), false)
+    assert.equal(isPublicRoute(path + "/extra"), false)
+  }
+  for (const path of ["/api/e-uks/portal/showcase/student/fictional/photo", "/api/e-uks/officers/fictional/photo", "/api/e-uks/profile", "/api/e-uks/portal/showcase/officer/../photo"]) assert.equal(isPublicRoute(path), false)
+})

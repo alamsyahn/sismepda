@@ -46,6 +46,11 @@ const PUBLIC_ROUTES: readonly { path: string; method?: string; reason: string }[
  * tidak pernah tanpa sengaja mempublikasikan seluruh subtree di bawahnya.
  */
 export function routePolicy(path: string, method = "GET"): RoutePolicy {
+  // SIPINTAR's read-only introduction shares active editorial E-UKS content.
+  if (["GET", "HEAD", "OPTIONS"].includes(method) && (
+    path === "/api/e-uks/portal/showcase" ||
+    /^\/api\/e-uks\/portal\/showcase\/(hero|officer|facility)\/[a-zA-Z0-9_-]{1,80}\/photo$/.test(path)
+  )) return "public"
   // Public published media; the handler checks draft visibility itself.
   if ((method === "GET" || method === "OPTIONS") && /^\/api\/e-uks\/portal\/magazines\/(?:[0-9a-f-]{36}|legacy-[0-9a-f]{10})\/asset$/.test(path)) return "public"
   for (const route of PUBLIC_ROUTES) {

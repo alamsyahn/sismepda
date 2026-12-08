@@ -1223,3 +1223,26 @@ The APIs allow credentialed browser access from the E-UKS origin only.
 Counseling writes verify that origin, limit messages to 500 characters, and
 use a per-author request ID to make retries idempotent. Responses are private
 and uncached. Messages are included in the normal Sismepda database backups.
+
+## Profil publik SIPINTAR — 8 Desember 2026
+
+Beranda SIPINTAR memakai `GET /api/e-uks/portal/showcase` untuk konten pengenalan
+UKS dari pengaturan yang sama. Respons hanya memilih nama/deskripsi/lokasi/jam
+profil unit, hero aktif berfoto, pengurus aktif (nama tampil, kategori, jabatan,
+framing/foto), dan fasilitas aktif. Tidak membaca siswa, akun, kartu, kesehatan,
+atau percakapan. Konten editorial aktif ini dipublikasikan ke pengunjung SIPINTAR
+sesuai permintaan pengelola; pengaturan dan endpoint lama tetap berizin seperti
+sebelumnya. Tidak ada migrasi atau salinan data.
+
+Foto dilayani lewat `/api/e-uks/portal/showcase/{hero|officer|facility}/{id}/photo`.
+Setiap request memeriksa entri masih aktif dan berfoto; kunci storage tidak
+diterima dari klien dan tidak dikirim dalam JSON. Resolver media storage/legacy
+yang sama dipakai ulang. MIME dibatasi JPEG/PNG/WebP. Metadata dan foto
+`private, no-store`; CORS memakai allowlist origin portal lama/SIPINTAR.
+Hanya GET/HEAD/OPTIONS didaftarkan publik di route-policy. API autentikasi,
+profil lama, pengelolaan foto, kartu dan riwayat tidak berubah izinnya.
+
+Tes HTTP lokal `tests/euks-showcase-http.integration.test.ts` memeriksa publikasi
+aktif, perubahan langsung, pencabutan foto setelah nonaktif, framing, pembatasan
+field, CORS, dan endpoint kesehatan tetap 401. Jalankan setelah build melalui
+`npx tsx scripts/with-db.ts local -- npx tsx --test tests/euks-showcase-http.integration.test.ts`.
