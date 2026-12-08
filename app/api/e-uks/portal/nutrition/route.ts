@@ -1,6 +1,6 @@
 import { requirePermission } from "@/lib/rbac-access"
 import { readSchoolNutritionSnapshot } from "@/lib/server-euks"
-import { filterByGrade, gradesOf, NUTRITION_CATEGORY_ORDER } from "@/lib/euks-nutrition"
+import { filterByGrade, gradesOf, NUTRITION_CATEGORY_ORDER, summarizeNutrition } from "@/lib/euks-nutrition"
 import { portalResponse } from "@/lib/server-euks-portal"
 
 export function GET(request: Request) {
@@ -12,7 +12,8 @@ export function GET(request: Request) {
     )
     return {
       all: summarize(buckets),
-      grades: gradesOf(buckets).map(grade => ({ grade, counts: summarize(filterByGrade(buckets, grade)) })),
+      summary: summarizeNutrition(buckets),
+      grades: gradesOf(buckets).map(grade => ({ grade, counts: summarize(filterByGrade(buckets, grade)), summary: summarizeNutrition(filterByGrade(buckets, grade)) })),
     }
   })
 }

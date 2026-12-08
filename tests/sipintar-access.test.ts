@@ -7,6 +7,17 @@ const context = (keys: string[], counselor = false) => ({
   grants: new Set(keys), roles: counselor ? [{ key: "tim_konseling", permissionKeys: keys }] : [],
 }) as unknown as AuthorizationContext
 
+test("summary grants stay independent for visits and nutrition", () => {
+  const overview = sipintarCapabilities(context(["euks.overview.read"]), false)
+  assert.equal(overview.summary, true)
+  assert.equal(overview.overview, true)
+  assert.equal(overview.nutrition, false)
+  const nutrition = sipintarCapabilities(context(["euks.measurements.read"]), false)
+  assert.equal(nutrition.summary, true)
+  assert.equal(nutrition.overview, false)
+  assert.equal(sipintarCapabilities(context([]), false).summary, false)
+})
+
 test("scan needs both grants, and general grants never confer counseling membership", () => {
   assert.equal(sipintarCapabilities(context(["scan.uks.use"]), false).scan, false)
   assert.equal(sipintarCapabilities(context(["scan.uks.use", "euks.visits.create"]), false).scan, true)

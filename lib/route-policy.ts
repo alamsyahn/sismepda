@@ -46,6 +46,8 @@ const PUBLIC_ROUTES: readonly { path: string; method?: string; reason: string }[
  * tidak pernah tanpa sengaja mempublikasikan seluruh subtree di bawahnya.
  */
 export function routePolicy(path: string, method = "GET"): RoutePolicy {
+  // Aggregate endpoint returns JSON 401/403 through its own current-RBAC guard.
+  if (path === "/api/e-uks/portal/overview" && ["GET", "OPTIONS"].includes(method)) return "public"
   // SIPINTAR's read-only introduction shares active editorial E-UKS content.
   if (["GET", "HEAD", "OPTIONS"].includes(method) && (
     path === "/api/e-uks/portal/showcase" ||

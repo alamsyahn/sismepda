@@ -7,6 +7,14 @@ test("halaman login publik", () => {
   assert.equal(routePolicy("/login"), "public")
 })
 
+test("overview defers authentication to JSON handler without opening subtrees or writes", () => {
+  const path = "/api/e-uks/portal/overview"
+  assert.equal(routePolicy(path, "GET"), "public")
+  assert.equal(routePolicy(path, "OPTIONS"), "public")
+  assert.equal(routePolicy(path, "POST"), "authenticated")
+  assert.equal(routePolicy(path + "/extra"), "authenticated")
+})
+
 test("logo publik hanya untuk GET", () => {
   assert.equal(isPublicRoute("/app-logo", "GET"), true)
   assert.equal(isPublicRoute("/app-logo", "PUT"), false)

@@ -1246,3 +1246,9 @@ Tes HTTP lokal `tests/euks-showcase-http.integration.test.ts` memeriksa publikas
 aktif, perubahan langsung, pencabutan foto setelah nonaktif, framing, pembatasan
 field, CORS, dan endpoint kesehatan tetap 401. Jalankan setelah build melalui
 `npx tsx scripts/with-db.ts local -- npx tsx --test tests/euks-showcase-http.integration.test.ts`.
+
+### Ringkasan SIPINTAR (8 Desember 2026)
+
+Portal SIPINTAR kini memakai capability `summary` (measurements.read atau overview.read) serta capability `overview` tersendiri. Endpoint `/api/e-uks/portal/overview` menegakkan `euks.overview.read` sebelum query, menerima pasangan from/to SchoolDate inklusif atau seluruh rentang historis, dan mengembalikan statistik kunjungan, siswa unik, tren bulanan, peringkat keluhan/tindakan serta hubungan keduanya. Fungsi agregasi sama dengan beranda E-UKS; tidak mengirim studentId atau baris individu.
+
+Endpoint portal nutrition tetap kompatibel dengan kontrak lama, dengan tambahan summary sekolah/per tingkat dari summarizeNutrition: siswa aktif, cakupan, belum terklasifikasi beserta alasan, tanggal terakhir dan sebaran kelas. Izin tetap euks.measurements.read, terpisah dari ringkasan kunjungan. Tidak ada perubahan schema, seed atau notifikasi. Kedua endpoint memakai cookie, CORS portal dan private/no-store. Tes unit sipintar-summary dan tes HTTP lokal sipintar-summary-http.integration mencakup rentang, agregat dan pemisahan/pencabutan izin.
