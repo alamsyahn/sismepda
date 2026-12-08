@@ -1,11 +1,12 @@
 import { FitnessError, saveFitnessBatch } from "@/lib/server-fitness"
 import { ForbiddenError, UnauthorizedError, RbacNotReadyError } from "@/lib/rbac-access"
-import { verifySameOrigin } from "@/lib/same-origin"
+import { verifySameOrigin, resolveTrustedOrigins } from "@/lib/same-origin"
+import { EUKS_PORTAL_ORIGIN } from "@/lib/euks-portal"
 
 export const dynamic = "force-dynamic"
 const headers = { "Cache-Control": "private, no-store" }
 export async function POST(request: Request) {
-  const origin = verifySameOrigin(request)
+  const origin = verifySameOrigin(request, [...resolveTrustedOrigins(process.env), EUKS_PORTAL_ORIGIN])
   if (!origin.ok) return Response.json({ error: origin.error }, { status: origin.status, headers })
   try {
     if (Number(request.headers.get("content-length") ?? 0) > 300000) throw new FitnessError("Isian terlalu besar.", 413)

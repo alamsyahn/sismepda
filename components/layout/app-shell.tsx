@@ -8,14 +8,16 @@ import { Button } from "@/components/ui/button"
 import { SidebarNav } from "./sidebar-nav"
 import { AppLogo } from "@/components/layout/app-logo"
 import { useAppBranding } from "@/components/layout/app-branding-provider"
+import { SipintarUksShell } from "./sipintar-uks-shell"
 
 // Rute yang memakai layout autentikasi tersendiri (tanpa sidebar & topbar).
 const BARE_ROUTES = ["/login"]
 
-export function AppShell({ children, grants, roleNames, canReadOwnMenstruation }: { children: React.ReactNode; grants: readonly string[]; roleNames: readonly string[]; canReadOwnMenstruation: boolean }) {
+export function AppShell({ children, grants, roleNames, canReadOwnMenstruation, sipintarWorkspace = false }: { children: React.ReactNode; grants: readonly string[]; roleNames: readonly string[]; canReadOwnMenstruation: boolean; sipintarWorkspace?: boolean }) {
   const [open, setOpen] = useState(false)
   const pathname = usePathname()
   const branding = useAppBranding()
+  if (sipintarWorkspace) return <SipintarUksShell grants={grants} roleNames={roleNames}>{children}</SipintarUksShell>
 
   if (BARE_ROUTES.some((route) => pathname === route || pathname.startsWith(`${route}/`))) {
     return <>{children}</>

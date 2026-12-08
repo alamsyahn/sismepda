@@ -2,7 +2,8 @@ import { z } from "zod"
 
 import { ApiError } from "@/lib/api-errors"
 import { EUKS_DOCUMENT_CATEGORIES, EUKS_DOCUMENT_MAX_BYTES, EUKS_DOCUMENT_YEAR } from "@/lib/euks-documents"
-import { verifySameOrigin } from "@/lib/same-origin"
+import { verifySameOrigin, resolveTrustedOrigins } from "@/lib/same-origin"
+import { EUKS_PORTAL_ORIGIN } from "@/lib/euks-portal"
 
 const maxRequestBytes = EUKS_DOCUMENT_MAX_BYTES + 32 * 1024
 const invalidFile = "Gunakan PDF, DOCX, atau XLSX yang valid."
@@ -19,7 +20,7 @@ const metadataSchema = z.object({
 })
 
 export function assertDocumentOrigin(request: Request) {
-  const origin = verifySameOrigin(request)
+  const origin = verifySameOrigin(request, [...resolveTrustedOrigins(process.env), EUKS_PORTAL_ORIGIN])
   if (!origin.ok) throw new ApiError(origin.status, origin.error)
 }
 

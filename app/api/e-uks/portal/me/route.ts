@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma"
 import { getAuthorizationContext } from "@/lib/rbac-access"
 import { portalResponse } from "@/lib/server-euks-portal"
 import { sipintarCapabilities } from "@/lib/sipintar-access"
+import { sipintarWorkspaceMenu } from "@/lib/sipintar-workspace"
 
 export function GET(request: Request) {
   return portalResponse(request, async () => {
@@ -12,10 +13,12 @@ export function GET(request: Request) {
       where: { active: true, account: { id: context.user.id, active: true } },
       select: { name: true, schoolClass: { select: { name: true } } },
     })
+    const capabilities = sipintarCapabilities(context, student !== null)
     return {
       name: student?.name ?? context.user.name,
       className: student?.schoolClass.name ?? null,
-      capabilities: sipintarCapabilities(context, student !== null),
+      capabilities,
+      workspace: { menu: capabilities.workspace ? sipintarWorkspaceMenu(context.grants) : [], isAdmin: context.isSystemAdmin },
     }
   })
 }

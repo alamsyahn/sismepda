@@ -1,4 +1,5 @@
 import { FitnessStudentCard } from "@/components/e-uks/fitness-student-card"
+import { headers } from "next/headers"
 import { readStudentFitness } from "@/lib/server-fitness"
 import { pageCan, requirePagePermission } from "@/lib/page-guards"
 import Link from "next/link"
@@ -39,6 +40,7 @@ type Props = {
 
 export default async function PantauanKesehatanPage({ searchParams }: Props) {
   await requirePagePermission("euks.monitoring.read")
+  const sipintarWorkspace = (await headers()).get("x-sipintar-workspace") === "1"
   const [canMeasurements, canCreateMeasurement, canDeleteMeasurement, canSickAbsences, canUpdateSickAbsence, canVisits, canMenstruation] = await Promise.all([
     pageCan("euks.measurements.read"),
     pageCan("euks.measurements.create"),
@@ -208,6 +210,7 @@ export default async function PantauanKesehatanPage({ searchParams }: Props) {
                 rows={monitoring.sickAbsences}
                 canEdit={canUpdateSickAbsence}
                 studentName={monitoring.student.name}
+                attendanceOrigin={sipintarWorkspace ? "https://app.smpn2blitar.sch.id" : ""}
               />
             </CardContent>
           </Card> : null}

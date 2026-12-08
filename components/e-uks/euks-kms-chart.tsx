@@ -125,7 +125,7 @@ export function EuksKmsChart({
   }
 
   return (
-    <ChartTooltipFrame>
+    <div className="euks-growth-scroll"><ChartTooltipFrame className="euks-growth-canvas">
     <svg
       viewBox={`0 0 ${width} ${height}`}
       className="h-auto min-h-72 w-full"
@@ -267,7 +267,7 @@ export function EuksKmsChart({
           rows={[hoveredPoint.band ?? "Di luar tabel rujukan"]}
         />
       ) : null}
-    </ChartTooltipFrame>
+    </ChartTooltipFrame></div>
   )
 }
 

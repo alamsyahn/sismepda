@@ -91,7 +91,7 @@ export function EuksBmiChart({
 
   return (
     <div className="space-y-3">
-      <ChartTooltipFrame>
+      <div className="euks-growth-scroll"><ChartTooltipFrame className="euks-growth-canvas">
         <svg
           viewBox={`0 0 ${width} ${height}`}
           className="h-auto min-h-56 w-full touch-pan-y"
@@ -199,7 +199,7 @@ export function EuksBmiChart({
             note={active.note ?? undefined}
           />
         ) : null}
-      </ChartTooltipFrame>
+      </ChartTooltipFrame></div>
 
       {model.segments.length > 0 ? (
         <Legend />

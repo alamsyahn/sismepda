@@ -1,6 +1,7 @@
 import { MenstruationError, mutateMenstruation, readMenstruationCard, readMenstruationWeek } from "@/lib/server-menstruation"
 import { ForbiddenError, UnauthorizedError, RbacNotReadyError } from "@/lib/rbac-access"
-import { verifySameOrigin } from "@/lib/same-origin"
+import { verifySameOrigin, resolveTrustedOrigins } from "@/lib/same-origin"
+import { EUKS_PORTAL_ORIGIN } from "@/lib/euks-portal"
 
 export const dynamic = "force-dynamic"
 const headers = { "Cache-Control": "private, no-store" }
@@ -25,7 +26,7 @@ export async function GET(request: Request) {
   } catch (error) { return failure(error) }
 }
 export async function POST(request: Request) {
-  const origin = verifySameOrigin(request)
+  const origin = verifySameOrigin(request, [...resolveTrustedOrigins(process.env), EUKS_PORTAL_ORIGIN])
   if (!origin.ok) return Response.json({ error: origin.error }, { status: origin.status, headers })
   try {
     if (Number(request.headers.get("content-length") ?? 0) > 200_000) throw new MenstruationError("Payload terlalu besar",413)

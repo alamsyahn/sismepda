@@ -1,6 +1,7 @@
 import { Analytics } from "@vercel/analytics/next"
 import type { Metadata, Viewport } from "next"
 import { connection } from "next/server"
+import { headers } from "next/headers"
 import { AppShell } from "@/components/layout/app-shell"
 import { Toaster } from "@/components/ui/sonner"
 import { SessionProvider } from "@/components/auth/session-provider"
@@ -16,6 +17,7 @@ import "./globals.css"
 
 export async function generateMetadata(): Promise<Metadata> {
   await connection()
+  if ((await headers()).get("x-sipintar-workspace") === "1") return { title: "Pengelolaan UKS · SIPINTAR", description: "Seluruh layanan kesehatan sekolah dalam SIPINTAR.", icons: { icon: "/icons/icon-192.png" } }
   let branding = defaultSiteBranding
   try {
     branding = await readSiteBranding()
@@ -45,6 +47,7 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode
 }>) {
+  const sipintarWorkspace = (await headers()).get("x-sipintar-workspace") === "1"
   const navIdentity = await readNavGrants()
   const statusColors = await readAttendanceStatusColors()
   const timeZone = await readSchoolTimeZone()
@@ -63,10 +66,10 @@ export default async function RootLayout({
   ) as React.CSSProperties
 
   return (
-    <html lang="id" className="light" style={statusColorStyle}>
+    <html lang="id" className={sipintarWorkspace ? "light sipintar-workspace" : "light"} style={statusColorStyle}>
       <body className="bg-background font-sans antialiased">
         <SchoolTimeZoneProvider timeZone={timeZone}>
-          <SiteBranding />
+          {!sipintarWorkspace && <SiteBranding />}
           <SessionProvider>
             <AppBrandingProvider
               branding={{
@@ -76,11 +79,11 @@ export default async function RootLayout({
                 hasAppLogo: branding.hasAppLogo,
               }}
             >
-              <AppShell grants={navIdentity.grants} roleNames={navIdentity.roleNames} canReadOwnMenstruation={navIdentity.canReadOwnMenstruation}>{children}</AppShell>
+              <AppShell grants={navIdentity.grants} roleNames={navIdentity.roleNames} canReadOwnMenstruation={navIdentity.canReadOwnMenstruation} sipintarWorkspace={sipintarWorkspace}>{children}</AppShell>
             </AppBrandingProvider>
           </SessionProvider>
           <Toaster position="top-center" />
-          {process.env.NODE_ENV === "production" && <Analytics />}
+          {process.env.NODE_ENV === "production" && !sipintarWorkspace && <Analytics />}
         </SchoolTimeZoneProvider>
       </body>
     </html>

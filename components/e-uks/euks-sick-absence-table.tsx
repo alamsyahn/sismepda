@@ -24,11 +24,13 @@ export function EuksSickAbsenceTable({
   rows,
   canEdit,
   studentName,
+  attendanceOrigin = "",
 }: {
   rows: SickAbsenceRow[]
   canEdit: boolean
   /** Diteruskan ke Input Absensi agar pencariannya langsung terisi nama ini. */
   studentName: string
+  attendanceOrigin?: string
 }) {
   const router = useRouter()
   const [editing, setEditing] = useState<{ id: string; field: EditableField } | null>(null)
@@ -151,7 +153,7 @@ export function EuksSickAbsenceTable({
                   nativeButton={false}
                   render={
                     <Link
-                      href={`/absensi/input?classId=${encodeURIComponent(row.classId)}&date=${encodeURIComponent(row.date)}&siswa=${encodeURIComponent(studentName)}`}
+                      href={`${attendanceOrigin}/absensi/input?classId=${encodeURIComponent(row.classId)}&date=${encodeURIComponent(row.date)}&siswa=${encodeURIComponent(studentName)}`}
                     />
                   }
                 >
