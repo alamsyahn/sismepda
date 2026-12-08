@@ -1200,6 +1200,18 @@ save a visit, or cancel a draft. It requires both `scan.uks.use` and
 `euks.visits.create` and reuses the existing Sismepda scan transactions.
 The portal records visits without sending WhatsApp notifications.
 
+SIPINTAR `/kiosk` uses the same portal scan endpoint for a 1366 × 768 USB
+scanner workstation. `action=scan` accepts optional `source=USB|CAMERA`;
+omission retains the legacy CAMERA source. Source MANUAL remains exclusive to
+the explicit select command. Options also return `serverNow`; scan/save results
+return the original server `scannedAt` plus the student's NIS for identity
+checking. These are additive response fields, without a schema migration.
+The scanner creates only a draft: complaint, treatment and follow-up still
+require explicit operator confirmation before save. A confirmed SAVED response
+immediately releases the kiosk for the next student; no countdown or automatic
+health-record creation. Save/cancel/replay keep the existing event ownership,
+fingerprint, current RBAC and exact portal origin checks.
+
 The counseling portal uses the Sismepda session and stores messages in
 `CounselingMessage`. An active student account can read and write only the
 thread belonging to its linked active student. The `tim_konseling` role with

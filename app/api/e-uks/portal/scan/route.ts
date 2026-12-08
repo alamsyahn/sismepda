@@ -12,6 +12,7 @@ const command = z.discriminatedUnion("action", [
     action: z.literal("scan"),
     requestId: z.uuid(),
     code: z.string().trim().min(1).max(180),
+    source: z.enum(["CAMERA", "USB"]).optional(),
   }),
   z.strictObject({
     action: z.literal("select"),
@@ -32,7 +33,8 @@ function portalResult(result: ScanResult) {
   return {
     eventId: result.id,
     outcome: result.outcome,
-    student: result.student && { name: result.student.name, className: result.student.className },
+    scannedAt: result.scannedAt,
+    student: result.student && { name: result.student.name, className: result.student.className, nis: result.student.nis },
   }
 }
 
@@ -60,7 +62,7 @@ export function GET(request: Request) {
           select: { label: true },
         })
       : []
-    return { followUps, complaints: complaints.map(row => row.label) }
+    return { followUps, complaints: complaints.map(row => row.label), serverNow: new Date().toISOString() }
   })
 }
 
@@ -77,7 +79,7 @@ export function POST(request: Request) {
       case "scan":
       case "select": {
         const scan = input.action === "scan"
-          ? { requestId: input.requestId, code: input.code, mode: "uks" as const, source: "CAMERA" as const }
+          ? { requestId: input.requestId, code: input.code, mode: "uks" as const, source: input.source ?? "CAMERA" as const }
           : { requestId: input.requestId, studentId: input.studentId, mode: "uks" as const, source: "MANUAL" as const }
         const result = await executeScan(prisma, actor, scan, {
           timeZone: await readSchoolTimeZone(),

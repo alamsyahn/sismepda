@@ -286,7 +286,8 @@ test(
       const portalScan = { action: "scan", requestId: randomUUID(), code: codeA }
       await request("portal anonymous", "", 401, portalPath)
       await request("portal grant required", denied.cookie, 403, portalPath)
-      await request("portal options", operator.cookie, 200, portalPath)
+      const portalOptions = await request("portal options", operator.cookie, 200, portalPath)
+      assert.ok(Number.isFinite(Date.parse(portalOptions.serverNow)))
       const byNis = portalPath + "?q=" + encodeURIComponent(a.nis!)
       await request("portal search requires grant", denied.cookie, 403, byNis)
       await request("portal search requires session", "", 401, byNis)
@@ -309,9 +310,22 @@ test(
         { action: "cancel", eventId: selected.eventId }, "POST", portalOrigin)
       await request("portal refuses other origin", operator.cookie, 403, portalPath, portalScan)
       await request("portal refuses attendance mode", operator.cookie, 400, portalPath, { ...portalScan, mode: "attendance" }, "POST", portalOrigin)
+      await request("portal refuses manual scanner source", operator.cookie, 400, portalPath, { ...portalScan, source: "MANUAL" }, "POST", portalOrigin)
+      const usbCommand = { ...portalScan, requestId: randomUUID(), source: "USB" }
+      const usbDraft = await request("portal USB kiosk", operator.cookie, 200, portalPath, usbCommand, "POST", "https://sipintar.smpn2blitar.sch.id")
+      const usbEvent = await db.scanEvent.findUniqueOrThrow({ where: { id: usbDraft.eventId } })
+      assert.equal(usbEvent.source, "USB")
+      assert.equal(usbEvent.outcome, "DRAFT")
+      assert.equal(usbEvent.visitId, null)
+      assert.equal(usbDraft.scannedAt, usbEvent.scannedAt.toISOString())
+      assert.equal(usbDraft.student.nis, a.nis)
+      const usbReplay = await request("portal USB replay", operator.cookie, 200, portalPath, usbCommand, "POST", "https://sipintar.smpn2blitar.sch.id")
+      assert.deepEqual(usbReplay, usbDraft)
+      await request("portal cancel USB draft", operator.cookie, 200, portalPath, { action: "cancel", eventId: usbDraft.eventId }, "POST", portalOrigin)
       const draft = await request("portal camera", operator.cookie, 200, portalPath, portalScan, "POST", portalOrigin)
       assert.equal(draft.outcome, "DRAFT")
-      assert.deepEqual(Object.keys(draft.student).sort(), ["className", "name"])
+      assert.deepEqual(Object.keys(draft.student).sort(), ["className", "name", "nis"])
+      assert.equal((await db.scanEvent.findUniqueOrThrow({ where: { id: draft.eventId } })).source, "CAMERA")
       assert.equal(draft.profile, null)
       const profileDraft = await request("portal scan with monitoring grant", admin.cookie, 200, portalPath, {
         ...portalScan, requestId: randomUUID(),
