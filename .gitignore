@@ -43,3 +43,6 @@ node_modules
 .DS_Store
 next-env.d.ts
 *.tsbuildinfo
+
+# Private operator plans, disposable fixtures and release evidence.
+/work/

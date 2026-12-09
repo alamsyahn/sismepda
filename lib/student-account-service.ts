@@ -29,11 +29,10 @@ export async function provisionStudentAccount(
   if (student.account) throw new StudentAccountError(409, "Siswa sudah memiliki akun")
   if (body.email) {
     if (await store.findEmail(body.email)) throw new StudentAccountError(409, "Email sudah digunakan")
-  } else {
-    const nis = student.nis
-    if (!nis || nis.trim() !== nis) throw new StudentAccountError(400, "Isi NIS siswa di data induk atau gunakan email login.")
-    if (await store.findLegacyLogin(nis)) throw new StudentAccountError(409, "NIS bentrok dengan identitas login akun lain. Gunakan email login.")
   }
+  const nis = student.nis
+  if (!nis || nis.trim() !== nis) throw new StudentAccountError(400, "Isi NIS siswa yang valid di data induk.")
+  if (await store.findLegacyLogin(nis)) throw new StudentAccountError(409, "NIS bentrok dengan identitas login akun lain. Hubungi administrator.")
   const role = await store.findStudentRole()
   const required = ["euks.menstruation.read.own", "euks.menstruation.create.own", "euks.menstruation.update.own"]
   if (!role || role.key !== "siswa" || role.isProtected || !role.permissionKeys.every((key) => required.includes(key))) {

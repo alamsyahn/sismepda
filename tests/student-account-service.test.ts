@@ -7,7 +7,7 @@ function fixture() {
   const created: Record<string, unknown>[] = []
   const audits: Record<string, unknown>[] = []
   const store: StudentAccountStore = {
-    async findStudent() { events.push("student"); return { id: "s1", name: "Siswi", active: true, gender: "PEREMPUAN", account: null } },
+    async findStudent() { events.push("student"); return { id: "s1", name: "Siswi", active: true, gender: "PEREMPUAN", nis: "001234", account: null } },
     async findEmail() { events.push("email"); return null },
     async findLegacyLogin() { events.push("legacy-login"); return null },
     async findStudentRole() { events.push("role"); return { id: "r1", key: "siswa", isProtected: false, permissionKeys: ["euks.menstruation.read.own", "euks.menstruation.create.own", "euks.menstruation.update.own"] } },
@@ -22,7 +22,7 @@ test("creates only a new linked non-teacher account with canonical siswa role an
   const result = await provisionStudentAccount({ studentId: "s1", email: "siswi@example.org", password: "chosen-passphrase" }, "actor", f.store, async (password) => { assert.equal(password, "chosen-passphrase"); return "bcrypt-hash" })
   assert.deepEqual(result, { id: "u1", name: "Siswi", email: "siswi@example.org", active: true, studentId: "s1" })
   assert.deepEqual(f.created, [{ name: "Siswi", email: "siswi@example.org", passwordHash: "bcrypt-hash", studentId: "s1", roleId: "r1", active: true, isTeacher: false, workbookSupervised: false, nip: null }])
-  assert.deepEqual(f.events, ["student", "email", "role", "create", "audit"])
+  assert.deepEqual(f.events, ["student", "email", "legacy-login", "role", "create", "audit"])
   assert.equal(JSON.stringify(f.audits).includes("bcrypt-hash"), false)
   assert.equal(JSON.stringify(f.audits).includes("chosen-passphrase"), false)
   assert.equal(JSON.stringify(result).includes("password"), false)
@@ -67,8 +67,14 @@ test("provisions accounts for all active students regardless of gender", async (
   for (const gender of ["LAKI_LAKI", null]) {
     const { store } = fixture()
     store.findStudentRole = async () => ({ id: "r1", key: "siswa", isProtected: false, permissionKeys: [] })
-    store.findStudent = async () => ({ id: "s1", name: "Siswa", active: true, gender, account: null })
+    store.findStudent = async () => ({ id: "s1", name: "Siswa", active: true, gender, nis: "001234", account: null })
     const account = await provisionStudentAccount({ studentId: "s1", email: "siswa@example.org", password: "chosen-passphrase" }, "actor", store, async () => "bcrypt-hash")
     assert.equal(account.studentId, "s1")
   }
+})
+
+test("contact email cannot replace a missing NIS for a student account", async () => {
+  const f = fixture()
+  f.store.findStudent = async () => ({ id: "s1", name: "Siswa Fiktif", active: true, gender: null, nis: null, account: null })
+  await assert.rejects(provisionStudentAccount({ studentId: "s1", email: "contact@example.invalid", password: "chosen-passphrase" }, "actor", f.store, async () => assert.fail("must not hash")), { status: 400 })
 })

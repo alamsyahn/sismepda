@@ -109,10 +109,10 @@ export const requireUser = cache(async (): Promise<CurrentUser> => {
 
   const user = await prisma.user.findUnique({
     where: { id: sessionUserId },
-    select: { id: true, name: true, email: true, active: true, isTeacher: true },
+    select: { id: true, name: true, email: true, active: true, isTeacher: true, studentId: true, linkedStudent: { select: { active: true } } },
   })
 
-  if (!user || !user.active) throw new UnauthorizedError()
+  if (!user || !user.active || (user.studentId && !user.linkedStudent?.active)) throw new UnauthorizedError()
 
   return { id: user.id, name: user.name, email: user.email, isTeacher: user.isTeacher }
 })
@@ -158,12 +158,16 @@ export const getAuthorizationContext = cache(async (): Promise<AuthorizationCont
     },
   })
 
-  const roles: RoleSummary[] = memberships.map(({ role }) => ({
+  let roles: RoleSummary[] = memberships.map(({ role }) => ({
     id: role.id,
     key: role.key,
     name: role.name,
     permissionKeys: role.permissions.map((entry) => entry.permission.key),
   }))
+
+  const binding = await prisma.user.findUnique({ where: { id: user.id }, select: { studentId: true } })
+  // A linked student cannot inherit school-wide grants, even after an accidental role assignment.
+  if (binding?.studentId) roles = roles.filter(role => role.key !== "system_admin").map(role => ({ ...role, permissionKeys: role.permissionKeys.filter(key => ["euks.menstruation.read.own", "euks.menstruation.create.own", "euks.menstruation.update.own"].includes(key)) }))
 
   const subject: AuthorizationSubject = {
     userId: user.id,

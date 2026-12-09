@@ -39,7 +39,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             canEditEuks: true,
         } as const
         const user = await prisma.user.findFirst({
-          where: { active: true, OR: [{ email: { equals: identifier, mode: "insensitive" } }, { nip: rawIdentifier }] },
+          where: { active: true, studentId: null, OR: [{ email: { equals: identifier, mode: "insensitive" } }, { nip: rawIdentifier }] },
           select,
         }) ?? (rawIdentifier ? await prisma.user.findFirst({
           where: { active: true, isTeacher: false, linkedStudent: { active: true, nis: rawIdentifier } },

@@ -57,6 +57,8 @@ export async function PATCH(request: Request) {
     }
 
     const sessionUser = await requireUser()
+    const binding = await prisma.user.findUnique({ where: { id: sessionUser.id }, select: { studentId: true } })
+    if (binding?.studentId) return NextResponse.json({ error: "Perubahan data induk siswa melalui petugas sekolah." }, { status: 403 })
     const body = ownProfileUpdateSchema.parse(await request.json())
     const existing = await prisma.user.findUniqueOrThrow({
       where: { id: sessionUser.id },
