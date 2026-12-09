@@ -338,11 +338,12 @@ test(
       assert.ok(!JSON.stringify(anonymous).includes("Siswa Fiktif A"))
       assert.equal(
         (
-          await call(
-            bk.cookie,
-            200,
-            "?view=threads&staff=1&q=Siswa%20Fiktif%20A",
-          )
+          await call(bk.cookie, 200, "", {
+            action: "search",
+            staff: true,
+            filter: "all",
+            query: "Siswa Fiktif A",
+          })
         ).threads.some((t: { id: string }) => t.id === anon),
         false,
       )

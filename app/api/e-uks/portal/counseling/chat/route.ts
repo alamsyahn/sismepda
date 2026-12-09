@@ -1,3 +1,4 @@
+import { z } from "zod"
 import { ApiError } from "@/lib/api-errors"
 import { chatCommand, chatId, messageId } from "@/lib/counseling-chat"
 import {
@@ -16,6 +17,12 @@ import {
   portalResponse,
   verifyPortalWrite,
 } from "@/lib/server-euks-portal"
+const searchInput = z.strictObject({
+  action: z.literal("search"),
+  staff: z.boolean(),
+  filter: z.enum(["all", "anonymous", "identity"]),
+  query: z.string().trim().max(80),
+})
 export const OPTIONS = portalOptions
 export function GET(request: Request) {
   return portalResponse(request, async () => {
@@ -24,7 +31,7 @@ export function GET(request: Request) {
     const view = params.get("view") ?? "threads"
     const allowed =
       view === "threads"
-        ? ["view", "staff", "filter", "q"]
+        ? ["view", "staff", "filter"]
         : view === "unread"
           ? ["view"]
           : view === "history"
@@ -40,14 +47,12 @@ export function GET(request: Request) {
     if (view === "threads") {
       const staff = params.get("staff")
       const filter = params.get("filter") ?? "all"
-      const search = (params.get("q") ?? "").trim()
       if (
         (staff !== null && staff !== "1") ||
-        !["all", "anonymous", "identity"].includes(filter) ||
-        search.length > 80
+        !["all", "anonymous", "identity"].includes(filter)
       )
         throw new ApiError(400, "Filter tidak valid.")
-      const result = await chatThreads(actor, staff === "1", filter, search)
+      const result = await chatThreads(actor, staff === "1", filter, "")
       const policy = await getUploadPolicy("euks.counseling.attachment")
       return { ...result, maxAttachmentBytes: policy.maxBytes }
     }
@@ -73,6 +78,18 @@ export function POST(request: Request) {
     verifyPortalWrite(request)
     const actor = await chatActor()
     const { command, file } = await readChatPayload(request)
+    const search = searchInput.safeParse(command)
+    if (search.success) {
+      if (file) throw new ApiError(400, "Pencarian tidak menerima berkas.")
+      const result = await chatThreads(
+        actor,
+        search.data.staff,
+        search.data.filter,
+        search.data.query,
+      )
+      const policy = await getUploadPolicy("euks.counseling.attachment")
+      return { ...result, maxAttachmentBytes: policy.maxBytes }
+    }
     const parsed = chatCommand.safeParse(command)
     if (!parsed.success || (file && parsed.data.action !== "send"))
       throw new ApiError(400, "Permintaan tidak valid.")
