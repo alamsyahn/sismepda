@@ -1,5 +1,11 @@
 # Deployment and migration
 
+## Release layanan siswa — 9 Desember 2026
+
+Source server `30fe1328875fa7fb83b711277d3a59c3fd805972`, image aktif `sha256:87d6a52c5d7f653e982c5b3c0e5c4cd6b37156c69358ef920162eb9be60c0e8c`. Rilis ini memakai image Linux immutable yang diuji, Git bundle incremental dari baseline 06310e5, backup database terverifikasi dan restore drill pada container tanpa jaringan. Aktivasi hanya app melalui deploy.yaml, overlay media/WhatsApp dan `/etc/sismepda/student-access-release.yaml` (image `sismepda:30fe1328875fa7fb83b711277d3a59c3fd805972`). `up --no-build --no-deps app` mempertahankan database dan worker existing. Tidak ada migrasi, seed atau restore produksi. Backup: `/var/backups/sismepda/student-access-20261209T023302Z`. Image rollback dipertahankan sebagai `sismepda:before-students-06310e5ed976`; metadata root-only berada di `/var/lib/sismepda/operator-students/20261209-student-access/backend-release-result.json`.
+
+Operator `scripts/provision-student-accounts.mjs` dijalankan terpisah setelah SELARAS/SIPINTAR aktif, memakai manifest sumber dan database produksi yang diverifikasi. Hasil: 835 akun aktif, 834 dibuat dan satu diperbarui; nol siswa aktif tanpa akun dan nol role tambahan selain siswa. Role siswa mendapat tepat tiga permission menstruasi own yang sudah ada. Sandi awal DDMMYY disimpan bcrypt cost 12; autentikasi produksi laki-laki/perempuan di kedua aplikasi lulus, termasuk penolakan ID asing dan menu petugas. Backup batch: `/var/backups/sismepda/student-account-batch-20261209T023709Z`. Rincian kebijakan ada di fitur Siswa; bukti root-only `student-accounts-result.json` dan `student-production-smoke.json` tidak menyimpan sandi. Plan tanggal lahir sementara di server dibuang setelah verifikasi.
+
 ## Live production topology (SMPN 2 Blitar)
 
 The running deployment does **not** use `compose.yaml` + `compose.edge.yaml`. Those files target shared `edge`/`sismepda-dashboard_internal` networks that do not exist on this host; running them would build a second, parallel stack. Verify against the live host before every deployment rather than trusting checked-in topology.
