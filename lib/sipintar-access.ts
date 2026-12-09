@@ -3,7 +3,13 @@ import { sipintarWorkspaceMenu } from "./sipintar-workspace"
 
 /** UI capabilities only; every destination still applies its server guard. */
 export function sipintarCapabilities(context: AuthorizationContext, hasStudent: boolean) {
+  const guardian = context.roles.some(role => role.key === "wali_murid")
+  if (guardian) return {
+    guardian: true, counseling: false, student: false, scan: false, nutrition: false, overview: false,
+    summary: false, workspace: false, profile: false, magazineManage: false, counselingReply: false,
+  }
   return {
+    guardian: false, counseling: true,
     student: hasStudent,
     scan: context.grants.has("scan.uks.use") && context.grants.has("euks.visits.create"),
     nutrition: context.grants.has("euks.measurements.read"),

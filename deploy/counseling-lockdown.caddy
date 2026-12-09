@@ -1,0 +1,11 @@
+# Emergency privacy quarantine. Import INSIDE BOTH the app.smpn2blitar.sch.id
+# site and the SIPINTAR site, before their proxy handlers; validate and verify
+# HTTP 503 for all matched paths BEFORE reverting a privacy-aware backend.
+(sipintar_uks_privacy_lockdown) {
+    @uks_private_quarantine path /api/e-uks/* /e-uks /e-uks/* /api/scan/*
+    header @uks_private_quarantine {
+        Cache-Control "private, no-store"
+        Content-Type "application/json; charset=utf-8"
+    }
+    respond @uks_private_quarantine "{\"error\":\"Layanan UKS sementara tidak tersedia.\"}" 503
+}

@@ -1,4 +1,6 @@
 import { z } from "zod"
+import { chatActor } from "@/lib/server-counseling-chat"
+import { withdrawnText } from "@/lib/counseling-chat"
 import { ApiError } from "@/lib/api-errors"
 import { getAuthorizationContext, requireUser } from "@/lib/rbac-access"
 import { prisma } from "@/lib/prisma"
@@ -46,32 +48,32 @@ async function replyTopic(threadId: string): Promise<Topic> {
   return { participantId, anonymous }
 }
 
-async function readMessages(topic: Topic | null, before: string | null) {
+async function readMessages(topic: Topic | null, before: string | null, viewerId: string) {
   if (!topic) {
     if (before) throw new ApiError(404, "Pesan tidak ditemukan.")
     return { messages: [], next: null }
   }
   const { participantId, anonymous } = topic
   if (before) {
-    const query = { where: { id: before, participantId }, select: { id: true } } as const
+    const query = { where: { id: before, participantId, hiddenFor: { none: { userId: viewerId } } }, select: { id: true } } as const
     const cursor = anonymous
       ? await prisma.anonymousCounselingMessage.findFirst(query)
       : await prisma.counselingMessage.findFirst(query)
     if (!cursor) throw new ApiError(404, "Pesan tidak ditemukan.")
   }
   const query = {
-    where: { participantId },
+    where: { participantId, hiddenFor: { none: { userId: viewerId } } },
     orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
     ...(before ? { cursor: { id: before }, skip: 1 } : {}),
     take: 51,
-    select: { id: true, fromSender: true, body: true } as const,
+    select: { id: true, fromSender: true, body: true, withdrawnAt: true } as const,
   }
   const rows = anonymous
     ? await prisma.anonymousCounselingMessage.findMany(query)
     : await prisma.counselingMessage.findMany(query)
   const messages = rows.slice(0, 50)
   const next = rows.length > 50 ? messages.at(-1)?.id : null
-  return { messages: messages.reverse(), next }
+  return { messages: messages.reverse().map(({ withdrawnAt, ...row }) => ({ ...row, body: withdrawnAt ? withdrawnText : row.body || "[Lampiran: buka SIPINTAR terbaru]" })), next }
 }
 
 async function inbox() {
@@ -99,10 +101,10 @@ async function inbox() {
 async function unread(ownerId: string) {
   const [named, anonymous] = await Promise.all([
     prisma.counselingMessage.findFirst({
-      where: { participantId: ownerId, fromSender: false, readByParticipant: false }, select: { id: true },
+      where: { participantId: ownerId, fromSender: false, readByParticipant: false, withdrawnAt: null, hiddenFor: { none: { userId: ownerId } } }, select: { id: true },
     }),
     prisma.anonymousCounselingMessage.findFirst({
-      where: { participant: { ownerId }, fromSender: false, readByParticipant: false }, select: { id: true },
+      where: { participant: { ownerId }, fromSender: false, readByParticipant: false, withdrawnAt: null, hiddenFor: { none: { userId: ownerId } } }, select: { id: true },
     }),
   ])
   return { named: Boolean(named), anonymous: Boolean(anonymous) }
@@ -133,6 +135,7 @@ export const OPTIONS = portalOptions
 
 export function GET(request: Request) {
   return portalResponse(request, async () => {
+    const actor = await chatActor()
     const params = new URL(request.url).searchParams
     const mode = params.get("mode")
     const before = params.get("before")
@@ -141,20 +144,21 @@ export function GET(request: Request) {
     if (mode === "access") return { canReply: await counselingAccess() }
     if (mode === "reply") {
       await requireCounselor()
-      return requested === null ? inbox() : readMessages(await replyTopic(requested), before)
+      return requested === null ? inbox() : readMessages(await replyTopic(requested), before, actor.id)
     }
 
     const user = await requireUser()
     if (requested !== null || params.has("studentId")) throw new ApiError(400, "Permintaan percakapan tidak valid.")
     if (mode === "unread") return unread(user.id)
     if (mode !== null && mode !== "anonymous") throw new ApiError(400, "Permintaan percakapan tidak valid.")
-    return readMessages(await ownTopic(user.id, mode === "anonymous"), before)
+    return readMessages(await ownTopic(user.id, mode === "anonymous"), before, actor.id)
   })
 }
 
 export function POST(request: Request) {
   return portalResponse(request, async () => {
     verifyPortalWrite(request)
+    await chatActor()
     const user = await requireUser()
     const parsed = input.safeParse(await request.json().catch(() => null))
     if (!parsed.success) throw new ApiError(400, "Permintaan Curhat tidak valid.")
@@ -172,11 +176,16 @@ export function POST(request: Request) {
     } else {
       topic = { participantId: user.id, anonymous: false }
     }
+    const ownerId = topic.anonymous
+      ? (await prisma.anonymousCounselingThread.findUniqueOrThrow({ where: { id: topic.participantId }, select: { ownerId: true } })).ownerId
+      : topic.participantId
+    let conversation = await prisma.counselingConversation.findFirst({ where: { ownerId, anonymous: topic.anonymous }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true } })
+    conversation ??= await prisma.counselingConversation.upsert({ where: { ownerId_requestId: { ownerId, requestId: topic.anonymous ? "legacy-anonymous" : "legacy-named" } }, create: { ownerId, anonymous: topic.anonymous, requestId: topic.anonymous ? "legacy-anonymous" : "legacy-named" }, update: {}, select: { id: true } })
     const fromSender = !threadId
     const { participantId } = topic
     const query = {
       where: { authorId_requestId: { authorId: user.id, requestId } },
-      create: { participantId, authorId: user.id, requestId, body, fromSender, readByParticipant: fromSender },
+      create: { participantId, conversationId: conversation.id, authorId: user.id, requestId, body, fromSender, readByParticipant: fromSender, readByCounselor: !fromSender },
       update: {},
       select: { participantId: true, body: true, fromSender: true },
     } as const

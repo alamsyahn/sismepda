@@ -15,6 +15,7 @@ export function GET(request: Request) {
       throw new ApiError(400, "Permintaan data pribadi tidak valid.")
     }
     const user = await requireUser()
+    if (await prisma.userRole.findFirst({ where: { userId: user.id, role: { key: "wali_murid" } }, select: { userId: true } })) throw new ApiError(403, "Gunakan layanan anak yang terhubung.")
     const student = await prisma.student.findFirst({
       where: { active: true, account: { id: user.id, active: true } },
       select: { id: true, name: true, schoolClass: { select: { name: true } } },

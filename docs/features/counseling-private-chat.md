@@ -1,0 +1,17 @@
+# Ruang Curhat privat SIPINTAR
+
+Sumber tetap PostgreSQL SISMEPDA dan dua tabel pesan konseling sebelumnya. Migrasi menambahkan conversationId dan state versi/read/withdraw, tabel percakapan immutable-mode, byte lampiran, hidden per akun dan revisions. Legacy IDs/bodies dipertahankan. Tidak ada database frontend, public asset URL, identitas anonim yang dibuka, atau salinan katalog percakapan.
+
+Endpoint baru `/api/e-uks/portal/counseling/chat` mendukung daftar, messages/cursor, unread, history dan tindakan start/send/edit/hide/withdraw/read. `/counseling/attachment?id=` melayani bytes sesudah otorisasi ulang. Root endpoint lama tetap kompatibel dan menerapkan filter hidden/tombstone/guardian. Semua respons private/no-store; origin write tetap allowlist lama. Tidak mencetak isi/identitas/token dalam log.
+
+Anonim: API tidak menggabungkan data pemilik pada query inbox anonim; hanya alias UUID acak per conversation. Messages whitelist tidak mengirim authorId/ownerId/nama/kelas. Pencarian nama hanya untuk mode identitas. Tidak ada switch mode terhadap conversation yang sama. Lampiran anonim membutuhkan konfirmasi sadar di klien dan flag persetujuan yang diperiksa server. Nama file generik dan EXIF foto dibuang; isi suara/wajah/file tetap bisa mengidentifikasi pengirim dan dijelaskan sebelum kirim.
+
+Teks maksimal 500 karakter. Lampiran satu per kiriman, slot terpusat default 5 MB: JPEG/PNG/WebP, audio WebM/Ogg/M4A, PDF atau TXT UTF-8. Stream dibatasi sebelum parsing; magic bytes/teks divalidasi, foto didekode dengan batas piksel dan dikonversi WebP. Pengunduhan no-store/attachment/nosniff/sandbox. Tidak ada penulisan media ke lokasi publik.
+
+Edit memakai versi/CAS dan request ID idempoten; versi lama hanya bisa dibaca petugas yang memegang membership Tim Konseling+manage dan grant history eksplisit, bukan bypass admin. Registrasi permission history tidak memberi satu grant pun. Siswa tidak mendapat endpoint riwayat. Sembunyikan bersifat per akun, permanen dari UI pemilik, untuk pesan sendiri maupun balasan BK, tanpa menghapus salinan petugas. Filter berlaku di pesan, cursor, download, unread dan kompatibilitas legacy; tidak ada unhide endpoint. Withdraw hanya balasan sendiri oleh BK yang masih berwenang; isi/lampiran dicabut dari tampilan siswa dan jejak tetap dalam database untuk petugas berizin.
+
+Unread siswa mengikuti balasan belum dibaca yang tidak hidden/withdrawn. Inbox BK memakai shared team receipt. Read ditandai saat bagian akhir chat terlihat pada tab aktif. Hitungan netral yang sama dipakai menu dan Badging API. Notifikasi OS hanya “Ada pesan baru”, tanpa preview, nama atau label konseling; tidak mengonfigurasi background Web Push. Badge ikon terpasang memerlukan pemeriksaan perangkat nyata, bukan hanya stub API.
+
+Wali: `StudentGuardianAccount` memiliki userId unik dan studentId unik. Satu anak satu login wali; orang tua dengan dua anak menggunakan dua login. Resolver hanya mengembalikan kunjungan/pengukuran anak aktif dari relasi server, tanpa parameter anak dari browser. Role wali menutup Curhat dan akses sekolah luas termasuk bila tercampur role admin/BK. Tidak ada provisioning otomatis atau kebijakan username/sandi awal yang ditebak.
+
+Release/recovery: lihat `../operations/counseling-private-chat.md`. Backend lama tidak memahami suppression sehingga tidak boleh diaktifkan kembali tanpa quarantine di kedua public origin. Frontend dapat dirollback sambil mempertahankan backend baru. Migrasi aditif tidak memiliki automatic down/reset/seed.

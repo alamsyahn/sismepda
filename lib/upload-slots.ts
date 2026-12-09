@@ -69,6 +69,7 @@ const IMAGE_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"] as const
  * memanggilnya; slot tanpa pemakai adalah utang, bukan fitur.
  */
 export const UPLOAD_SLOTS: readonly UploadSlot[] = [
+  { key: "euks.counseling.attachment", label: "Lampiran percakapan konseling", category: "document", module: "E-UKS", defaultMaxBytes: 5 * 1024 * 1024, allowedMimeTypes: ["image/jpeg", "image/png", "image/webp", "audio/webm", "audio/ogg", "audio/mp4", "application/pdf", "text/plain"] },
   { key: "euks.magazine.pdf", label: "PDF E-Magazine SIPINTAR", category: "document", module: "E-UKS", defaultMaxBytes: 20 * 1024 * 1024, allowedMimeTypes: ["application/pdf"] },
   { key: "euks.magazine.cover", label: "Sampul E-Magazine SIPINTAR", category: "image", module: "E-UKS", defaultMaxBytes: 2 * 1024 * 1024, allowedMimeTypes: IMAGE_PHOTO_TYPES },
   { key: "kesiswaan.achievement.evidence", label: "Bukti Prestasi", category: "document", module: "Kesiswaan", allowedMimeTypes: ["application/pdf", "image/jpeg", "image/png", "image/webp"] },

@@ -169,6 +169,10 @@ export const getAuthorizationContext = cache(async (): Promise<AuthorizationCont
   // A linked student cannot inherit school-wide grants, even after an accidental role assignment.
   if (binding?.studentId) roles = roles.filter(role => role.key !== "system_admin").map(role => ({ ...role, permissionKeys: role.permissionKeys.filter(key => ["euks.menstruation.read.own", "euks.menstruation.create.own", "euks.menstruation.update.own"].includes(key)) }))
 
+  // Guardian logins have only the explicit linked-child resolver. Mixed role
+  // assignments must not accidentally give school-wide or counseling access.
+  if (roles.some(role => role.key === "wali_murid")) roles = roles.filter(role => role.key === "wali_murid").map(role => ({ ...role, permissionKeys: [] }))
+
   const subject: AuthorizationSubject = {
     userId: user.id,
     roles,

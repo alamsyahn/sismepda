@@ -11,6 +11,7 @@ const days = ["", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"
 const clock = (minute: number) => `${Math.floor(minute / 60).toString().padStart(2, "0")}:${(minute % 60).toString().padStart(2, "0")}`
 
 export async function linkedSelf(db: PrismaClient, userId: string) {
+  if (await db.userRole.findFirst({ where: { userId, role: { key: "wali_murid" } }, select: { userId: true } })) throw new ApiError(403, "Gunakan layanan anak yang terhubung.")
   const user = await db.user.findFirst({
     where: { id: userId, active: true, isTeacher: false, rbacRoles: { some: { role: { key: "siswa" } } }, linkedStudent: { active: true } },
     select: { studentId: true, linkedStudent: { select: { id: true, name: true, nis: true, nisn: true, birthDate: true, gender: true, classId: true, schoolClass: { select: { name: true, homeroomUser: { select: { name: true } } } } } } },

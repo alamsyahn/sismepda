@@ -47,6 +47,7 @@ const PUBLIC_ROUTES: readonly { path: string; method?: string; reason: string }[
  */
 export function routePolicy(path: string, method = "GET"): RoutePolicy {
   if (path === "/api/e-uks/portal/workspace" && ["POST", "DELETE", "OPTIONS"].includes(method)) return "public"
+  if (["GET", "POST", "OPTIONS"].includes(method) && ["/api/e-uks/portal/counseling/chat", "/api/e-uks/portal/counseling/attachment", "/api/e-uks/portal/guardian"].includes(path)) return "public"
   // Aggregate endpoint returns JSON 401/403 through its own current-RBAC guard.
   if (path === "/api/e-uks/portal/overview" && ["GET", "OPTIONS"].includes(method)) return "public"
   // SIPINTAR's read-only introduction shares active editorial E-UKS content.

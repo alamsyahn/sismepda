@@ -15,8 +15,8 @@ export function GET(request: Request) {
     })
     const capabilities = sipintarCapabilities(context, student !== null)
     return {
-      name: student?.name ?? context.user.name,
-      className: student?.schoolClass.name ?? null,
+      name: capabilities.student ? student!.name : context.user.name,
+      className: capabilities.student ? student!.schoolClass.name : null,
       capabilities,
       workspace: { menu: capabilities.workspace ? sipintarWorkspaceMenu(context.grants) : [], isAdmin: context.isSystemAdmin },
     }

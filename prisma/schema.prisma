@@ -46,6 +46,10 @@ enum WorkbookItemStatus {
 }
 
 model User {
+  guardianAccount StudentGuardianAccount?
+  counselingConversations CounselingConversation[]
+  counselingHidden CounselingHiddenMessage[]
+  counselingRevisions CounselingRevision[]
   counselingMessages CounselingMessage[]
   counselingThreadMessages CounselingMessage[] @relation("CounselingThreadOwner")
   anonymousCounselingThread AnonymousCounselingThread?
@@ -185,6 +189,7 @@ model SchoolClass {
 }
 
 model Student {
+  guardianAccount StudentGuardianAccount?
   worshipAttendances WorshipAttendance[]
   scanCredentials StudentQrCredential[]
   scanEvents ScanEvent[]
@@ -1821,6 +1826,18 @@ model CounselingMessage {
 
   @@unique([authorId, requestId])
   @@index([participantId, createdAt, id])
+  conversationId String? @db.Uuid
+  conversation CounselingConversation? @relation(fields: [conversationId], references: [id], onDelete: Restrict)
+  version Int @default(1)
+  editedAt DateTime?
+  withdrawnAt DateTime?
+  fingerprint String?
+  readByCounselor Boolean @default(false)
+  attachments CounselingAttachment[]
+  hiddenFor CounselingHiddenMessage[]
+  revisions CounselingRevision[]
+  @@index([conversationId, createdAt, id])
+
 }
 
 model AnonymousCounselingThread {
@@ -1844,6 +1861,18 @@ model AnonymousCounselingMessage {
 
   @@unique([authorId, requestId])
   @@index([participantId, createdAt, id])
+  conversationId String? @db.Uuid
+  conversation CounselingConversation? @relation(fields: [conversationId], references: [id], onDelete: Restrict)
+  version Int @default(1)
+  editedAt DateTime?
+  withdrawnAt DateTime?
+  fingerprint String?
+  readByCounselor Boolean @default(false)
+  attachments CounselingAttachment[]
+  hiddenFor CounselingHiddenMessage[]
+  revisions CounselingRevision[]
+  @@index([conversationId, createdAt, id])
+
 }
 
 model EuksDocument {
@@ -1880,4 +1909,79 @@ model EuksMagazine {
   updatedAt   DateTime @updatedAt
 
   @@index([published, deleted, createdAt, id])
+}
+
+
+/// Immutable mode; anonymous API projections never select the owner relation.
+model CounselingConversation {
+  id String @id @default(uuid()) @db.Uuid
+  ownerId String
+  requestId String
+  anonymous Boolean
+  createdAt DateTime @default(now())
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  namedMessages CounselingMessage[]
+  anonymousMessages AnonymousCounselingMessage[]
+  @@unique([ownerId, requestId])
+  @@index([ownerId, createdAt, id])
+}
+
+/// Protected bytes; never a public media object or public URL.
+model CounselingAttachment {
+  id String @id @default(uuid()) @db.Uuid
+  namedMessageId String?
+  anonymousMessageId String?
+  namedMessage CounselingMessage? @relation(fields: [namedMessageId], references: [id], onDelete: Cascade)
+  anonymousMessage AnonymousCounselingMessage? @relation(fields: [anonymousMessageId], references: [id], onDelete: Cascade)
+  kind String
+  mimeType String
+  size Int
+  name String
+  content Bytes
+  @@index([namedMessageId])
+  @@index([anonymousMessageId])
+}
+
+/// No unhide endpoint. Personal suppression never deletes the counselor record.
+model CounselingHiddenMessage {
+  id String @id @default(uuid()) @db.Uuid
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  namedMessageId String?
+  anonymousMessageId String?
+  namedMessage CounselingMessage? @relation(fields: [namedMessageId], references: [id], onDelete: Cascade)
+  anonymousMessage AnonymousCounselingMessage? @relation(fields: [anonymousMessageId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  @@unique([userId, namedMessageId])
+  @@unique([userId, anonymousMessageId])
+}
+
+/// Requires current Tim Konseling membership AND an explicit history grant.
+model CounselingRevision {
+  id String @id @default(uuid()) @db.Uuid
+  actorId String
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  requestId String
+  fingerprint String
+  namedMessageId String?
+  anonymousMessageId String?
+  namedMessage CounselingMessage? @relation(fields: [namedMessageId], references: [id], onDelete: Cascade)
+  anonymousMessage AnonymousCounselingMessage? @relation(fields: [anonymousMessageId], references: [id], onDelete: Cascade)
+  version Int
+  body String
+  createdAt DateTime @default(now())
+  @@unique([actorId, requestId])
+  @@index([namedMessageId, version])
+  @@index([anonymousMessageId, version])
+}
+
+
+/// One child = one guardian login. A parent of two children uses two accounts.
+/// Only an operator can provision/link; no client-supplied child ID on reads.
+model StudentGuardianAccount {
+  userId String @id
+  studentId String @unique
+  createdAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
 }
