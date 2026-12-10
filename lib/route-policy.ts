@@ -17,19 +17,35 @@ export type RoutePolicy = "public" | "authenticated"
 
 /// Permukaan yang memang harus terbaca tanpa login.
 /// Setiap entri butuh alasan; tanpa alasan, jangan ditambahkan.
-const PUBLIC_ROUTES: readonly { path: string; method?: string; reason: string }[] = [
+const PUBLIC_ROUTES: readonly {
+  path: string
+  method?: string
+  reason: string
+}[] = [
   {
     path: "/login",
     reason: "halaman masuk itu sendiri",
   },
-  ...["nutrition", "counseling", "scan", "me", "student", "magazines", "self"].map(feature => ({
+  ...[
+    "nutrition",
+    "counseling",
+    "scan",
+    "me",
+    "student",
+    "magazines",
+    "self",
+    "password",
+    "class-accounts",
+  ].map((feature) => ({
     path: `/api/e-uks/portal/${feature}`,
-    reason: "Handler mengotorisasi sendiri agar klien E-UKS menerima status JSON dan preflight lintas origin.",
+    reason:
+      "Handler mengotorisasi sendiri agar klien E-UKS menerima status JSON dan preflight lintas origin.",
   })),
   {
     path: "/api/e-uks/portal/profile",
     method: "GET",
-    reason: "Handler memeriksa euks.content.read dan mengirim status JSON lintas origin.",
+    reason:
+      "Handler memeriksa euks.content.read dan mengirim status JSON lintas origin.",
   },
   {
     path: "/app-logo",
@@ -46,17 +62,43 @@ const PUBLIC_ROUTES: readonly { path: string; method?: string; reason: string }[
  * tidak pernah tanpa sengaja mempublikasikan seluruh subtree di bawahnya.
  */
 export function routePolicy(path: string, method = "GET"): RoutePolicy {
-  if (path === "/api/e-uks/portal/workspace" && ["POST", "DELETE", "OPTIONS"].includes(method)) return "public"
-  if (["GET", "POST", "OPTIONS"].includes(method) && ["/api/e-uks/portal/counseling/chat", "/api/e-uks/portal/counseling/attachment", "/api/e-uks/portal/guardian"].includes(path)) return "public"
+  if (
+    path === "/api/e-uks/portal/workspace" &&
+    ["POST", "DELETE", "OPTIONS"].includes(method)
+  )
+    return "public"
+  if (
+    ["GET", "POST", "OPTIONS"].includes(method) &&
+    [
+      "/api/e-uks/portal/counseling/chat",
+      "/api/e-uks/portal/counseling/attachment",
+      "/api/e-uks/portal/guardian",
+    ].includes(path)
+  )
+    return "public"
   // Aggregate endpoint returns JSON 401/403 through its own current-RBAC guard.
-  if (path === "/api/e-uks/portal/overview" && ["GET", "OPTIONS"].includes(method)) return "public"
+  if (
+    path === "/api/e-uks/portal/overview" &&
+    ["GET", "OPTIONS"].includes(method)
+  )
+    return "public"
   // SIPINTAR's read-only introduction shares active editorial E-UKS content.
-  if (["GET", "HEAD", "OPTIONS"].includes(method) && (
-    path === "/api/e-uks/portal/showcase" ||
-    /^\/api\/e-uks\/portal\/showcase\/(hero|officer|facility)\/[a-zA-Z0-9_-]{1,80}\/photo$/.test(path)
-  )) return "public"
+  if (
+    ["GET", "HEAD", "OPTIONS"].includes(method) &&
+    (path === "/api/e-uks/portal/showcase" ||
+      /^\/api\/e-uks\/portal\/showcase\/(hero|officer|facility)\/[a-zA-Z0-9_-]{1,80}\/photo$/.test(
+        path,
+      ))
+  )
+    return "public"
   // Public published media; the handler checks draft visibility itself.
-  if ((method === "GET" || method === "OPTIONS") && /^\/api\/e-uks\/portal\/magazines\/(?:[0-9a-f-]{36}|legacy-[0-9a-f]{10})\/asset$/.test(path)) return "public"
+  if (
+    (method === "GET" || method === "OPTIONS") &&
+    /^\/api\/e-uks\/portal\/magazines\/(?:[0-9a-f-]{36}|legacy-[0-9a-f]{10})\/asset$/.test(
+      path,
+    )
+  )
+    return "public"
   for (const route of PUBLIC_ROUTES) {
     if (route.path !== path) continue
     if (route.method && route.method !== method) continue

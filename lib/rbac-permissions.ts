@@ -95,6 +95,7 @@ export const PERMISSIONS: readonly PermissionDefinition[] = [
   def({ key: "euks.menstruation.create.own", resource: "euks.menstruation", action: "create", scope: "own", module: "euks", label: "Tambah catatan menstruasi sendiri", dependsOn: ["euks.menstruation.read.own"], sensitive: true }),
   def({ key: "euks.menstruation.update.own", resource: "euks.menstruation", action: "update", scope: "own", module: "euks", label: "Koreksi catatan menstruasi sendiri", dependsOn: ["euks.menstruation.read.own"], sensitive: true }),
   def({ key: "students.accounts.manage", resource: "students.accounts", action: "manage", module: "students", label: "Buat akun pribadi siswa", sensitive: true }),
+  def({ key: "students.accounts.manage.assigned_classes", resource: "students.accounts", action: "manage", scope: "assigned_classes", module: "students", label: "Kelola akun siswa dan wali di kelas wali sendiri", sensitive: true }),
 
   // --- attendance ---------------------------------------------------------
   def({

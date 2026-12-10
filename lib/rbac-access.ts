@@ -30,6 +30,14 @@ import {
 import { SYSTEM_ADMIN_ROLE_KEY } from "@/lib/rbac-permissions"
 import { LEGACY_BACKFILL_KEY } from "@/lib/rbac-legacy"
 import { evaluateReadiness, type RbacReadiness } from "@/lib/rbac-readiness"
+import { credentialVersionMatches } from "@/lib/credential-policy"
+
+export class PasswordChangeRequiredError extends Error {
+  constructor() {
+    super("Kata sandi sementara wajib diganti sebelum mengakses layanan.")
+    this.name = "PasswordChangeRequiredError"
+  }
+}
 
 export class RbacNotReadyError extends Error {
   constructor(readonly readiness: RbacReadiness) {
@@ -55,7 +63,10 @@ export const getRbacReadiness = cache(async (): Promise<RbacReadiness> => {
     ])
     return evaluateReadiness({ backfill, userCount })
   } catch (error) {
-    return { state: "error", reason: error instanceof Error ? error.message : String(error) }
+    return {
+      state: "error",
+      reason: error instanceof Error ? error.message : String(error),
+    }
   }
 })
 
@@ -102,19 +113,62 @@ export type AuthorizationContext = {
  * membaca. Memoization ini request-local — tidak ada cache lintas permintaan
  * atau lintas pengguna, jadi perubahan hak selalu terbaca pada request baru.
  */
-export const requireUser = cache(async (): Promise<CurrentUser> => {
+export const requireCredentialUser = cache(async () => {
   const session = await auth()
   const sessionUserId = session?.user?.id
   if (!sessionUserId) throw new UnauthorizedError()
 
   const user = await prisma.user.findUnique({
     where: { id: sessionUserId },
-    select: { id: true, name: true, email: true, active: true, isTeacher: true, studentId: true, linkedStudent: { select: { active: true } } },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      active: true,
+      isTeacher: true,
+      studentId: true,
+      credentialVersion: true,
+      passwordChangeRequired: true,
+      temporaryPasswordExpiresAt: true,
+      guardianAccount: { select: { student: { select: { active: true } } } },
+      linkedStudent: { select: { active: true } },
+    },
   })
 
-  if (!user || !user.active || (user.studentId && !user.linkedStudent?.active)) throw new UnauthorizedError()
+  if (
+    !user ||
+    !user.active ||
+    !credentialVersionMatches(
+      user.credentialVersion,
+      session.user.credentialVersion,
+    ) ||
+    (user.studentId && !user.linkedStudent?.active) ||
+    (user.guardianAccount && !user.guardianAccount.student.active) ||
+    (user.passwordChangeRequired &&
+      user.temporaryPasswordExpiresAt &&
+      user.temporaryPasswordExpiresAt <= new Date())
+  )
+    throw new UnauthorizedError()
 
-  return { id: user.id, name: user.name, email: user.email, isTeacher: user.isTeacher }
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    isTeacher: user.isTeacher,
+    credentialVersion: user.credentialVersion,
+    passwordChangeRequired: user.passwordChangeRequired,
+  }
+})
+
+export const requireUser = cache(async (): Promise<CurrentUser> => {
+  const user = await requireCredentialUser()
+  if (user.passwordChangeRequired) throw new PasswordChangeRequiredError()
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    isTeacher: user.isTeacher,
+  }
 })
 
 /**
@@ -138,60 +192,80 @@ export const requireUser = cache(async (): Promise<CurrentUser> => {
  * muncul bagi pemanggil anonim saat RBAC belum siap — `UnauthorizedError`, yang
  * memang lebih tepat daripada membocorkan status kesiapan ke pihak tak dikenal.
  */
-export const getAuthorizationContext = cache(async (): Promise<AuthorizationContext> => {
-  const user = await requireUser()
+export const getAuthorizationContext = cache(
+  async (): Promise<AuthorizationContext> => {
+    const user = await requireUser()
 
-  const readiness = await getRbacReadiness()
-  if (readiness.state !== "ready") throw new RbacNotReadyError(readiness)
+    const readiness = await getRbacReadiness()
+    if (readiness.state !== "ready") throw new RbacNotReadyError(readiness)
 
-  const memberships = await prisma.userRole.findMany({
-    where: { userId: user.id },
-    select: {
-      role: {
-        select: {
-          id: true,
-          key: true,
-          name: true,
-          permissions: { select: { permission: { select: { key: true } } } },
+    const memberships = await prisma.userRole.findMany({
+      where: { userId: user.id },
+      select: {
+        role: {
+          select: {
+            id: true,
+            key: true,
+            name: true,
+            permissions: { select: { permission: { select: { key: true } } } },
+          },
         },
       },
-    },
-  })
+    })
 
-  let roles: RoleSummary[] = memberships.map(({ role }) => ({
-    id: role.id,
-    key: role.key,
-    name: role.name,
-    permissionKeys: role.permissions.map((entry) => entry.permission.key),
-  }))
+    let roles: RoleSummary[] = memberships.map(({ role }) => ({
+      id: role.id,
+      key: role.key,
+      name: role.name,
+      permissionKeys: role.permissions.map((entry) => entry.permission.key),
+    }))
 
-  const binding = await prisma.user.findUnique({ where: { id: user.id }, select: { studentId: true } })
-  // A linked student cannot inherit school-wide grants, even after an accidental role assignment.
-  if (binding?.studentId) roles = roles.filter(role => role.key !== "system_admin").map(role => ({ ...role, permissionKeys: role.permissionKeys.filter(key => ["euks.menstruation.read.own", "euks.menstruation.create.own", "euks.menstruation.update.own"].includes(key)) }))
+    const binding = await prisma.user.findUnique({
+      where: { id: user.id },
+      select: { studentId: true },
+    })
+    // A linked student cannot inherit school-wide grants, even after an accidental role assignment.
+    if (binding?.studentId)
+      roles = roles
+        .filter((role) => role.key !== "system_admin")
+        .map((role) => ({
+          ...role,
+          permissionKeys: role.permissionKeys.filter((key) =>
+            [
+              "euks.menstruation.read.own",
+              "euks.menstruation.create.own",
+              "euks.menstruation.update.own",
+            ].includes(key),
+          ),
+        }))
 
-  // Guardian logins have only the explicit linked-child resolver. Mixed role
-  // assignments must not accidentally give school-wide or counseling access.
-  if (roles.some(role => role.key === "wali_murid")) roles = roles.filter(role => role.key === "wali_murid").map(role => ({ ...role, permissionKeys: [] }))
+    // Guardian logins have only the explicit linked-child resolver. Mixed role
+    // assignments must not accidentally give school-wide or counseling access.
+    if (roles.some((role) => role.key === "wali_murid"))
+      roles = roles
+        .filter((role) => role.key === "wali_murid")
+        .map((role) => ({ ...role, permissionKeys: [] }))
 
-  const subject: AuthorizationSubject = {
-    userId: user.id,
-    roles,
-    isTeacher: user.isTeacher,
-  }
+    const subject: AuthorizationSubject = {
+      userId: user.id,
+      roles,
+      isTeacher: user.isTeacher,
+    }
 
-  return {
-    user,
-    subject,
-    roles,
-    // Grant EFEKTIF, bukan baris RolePermission mentah. `system_admin` sengaja
-    // tidak memiliki baris itu, sehingga modul yang menurunkan kemampuannya
-    // dari baris mentah (Jadwal, BOS, Sarpras) akan menampilkan modul kosong
-    // bagi Admin Sistem meski guard halamannya lolos. Derivasi kanonik membuat
-    // `grants` sepakat dengan `hasPermission()` untuk semua pemakai.
-    grants: effectiveGrants(subject),
-    isSystemAdmin: isSystemAdmin(subject),
-  }
-})
+    return {
+      user,
+      subject,
+      roles,
+      // Grant EFEKTIF, bukan baris RolePermission mentah. `system_admin` sengaja
+      // tidak memiliki baris itu, sehingga modul yang menurunkan kemampuannya
+      // dari baris mentah (Jadwal, BOS, Sarpras) akan menampilkan modul kosong
+      // bagi Admin Sistem meski guard halamannya lolos. Derivasi kanonik membuat
+      // `grants` sepakat dengan `hasPermission()` untuk semua pemakai.
+      grants: effectiveGrants(subject),
+      isSystemAdmin: isSystemAdmin(subject),
+    }
+  },
+)
 
 /// Pemeriksaan tanpa melempar, untuk menyusun menu/tombol.
 export async function can(key: string): Promise<boolean> {
@@ -203,7 +277,9 @@ export async function can(key: string): Promise<boolean> {
  * Menuntut satu permission. Key di luar registry selalu ditolak, termasuk
  * untuk system admin.
  */
-export async function requirePermission(key: string): Promise<AuthorizationContext> {
+export async function requirePermission(
+  key: string,
+): Promise<AuthorizationContext> {
   const context = await getAuthorizationContext()
   if (!hasPermission(context.subject, key)) throw new ForbiddenError()
   return context
@@ -211,14 +287,19 @@ export async function requirePermission(key: string): Promise<AuthorizationConte
 
 /// Menuntut minimal salah satu permission (mis. satu halaman yang melayani
 /// beberapa peran berbeda).
-export async function requireAnyPermission(keys: readonly string[]): Promise<AuthorizationContext> {
+export async function requireAnyPermission(
+  keys: readonly string[],
+): Promise<AuthorizationContext> {
   const context = await getAuthorizationContext()
   if (!hasAnyPermission(context.subject, keys)) throw new ForbiddenError()
   return context
 }
 
 /// Scope efektif satu operasi, tanpa memperhitungkan setelan kelas.
-export async function requireScope(resource: string, action: string): Promise<ScopeDecision> {
+export async function requireScope(
+  resource: string,
+  action: string,
+): Promise<ScopeDecision> {
   const context = await getAuthorizationContext()
   const decision = resolveScope(context.subject, resource, action)
   if (!decision.allowed) throw new ForbiddenError()
@@ -232,7 +313,10 @@ export async function requireScope(resource: string, action: string): Promise<Sc
  * Setelan dibaca per permintaan dari database; ia hanya melebarkan permission
  * yang sudah dimiliki dan hanya untuk akun ber-`isTeacher`.
  */
-export async function requireClassScope(resource: string, action: string): Promise<ScopeDecision> {
+export async function requireClassScope(
+  resource: string,
+  action: string,
+): Promise<ScopeDecision> {
   const context = await getAuthorizationContext()
   const setting = await prisma.schoolSetting.findUnique({
     where: { id: "default" },
@@ -243,7 +327,8 @@ export async function requireClassScope(resource: string, action: string): Promi
     subject: context.subject,
     resource,
     action,
-    allowTeachersAccessAllClasses: setting?.allowTeachersAccessAllClasses ?? false,
+    allowTeachersAccessAllClasses:
+      setting?.allowTeachersAccessAllClasses ?? false,
   })
 
   if (!decision.allowed) throw new ForbiddenError()

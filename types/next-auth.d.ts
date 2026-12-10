@@ -3,6 +3,8 @@ import "next-auth/jwt"
 
 declare module "next-auth" {
   interface User {
+    credentialVersion?: number
+    passwordChangeRequired?: boolean
     role: "ADMIN" | "GURU"
     nip?: string | null
     canSuperviseWorkbooks?: boolean
@@ -19,6 +21,8 @@ declare module "next-auth" {
   }
   interface Session {
     user: {
+      credentialVersion?: number
+      passwordChangeRequired?: boolean
       id: string
       role: "ADMIN" | "GURU"
       nip?: string | null
@@ -32,15 +36,17 @@ declare module "next-auth" {
       canEditBos?: boolean
       canManageBosCategories?: boolean
       canManageBosAccess?: boolean
-    canViewSarpras?: boolean
-    canEditSarpras?: boolean
-    canViewEuks?: boolean
-    canEditEuks?: boolean
+      canViewSarpras?: boolean
+      canEditSarpras?: boolean
+      canViewEuks?: boolean
+      canEditEuks?: boolean
     }
   }
 }
 declare module "next-auth/jwt" {
   interface JWT {
+    credentialVersion?: number
+    passwordChangeRequired?: boolean
     id?: string
     role?: "ADMIN" | "GURU"
     nip?: string | null

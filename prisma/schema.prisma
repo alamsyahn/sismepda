@@ -66,6 +66,12 @@ model User {
   email String? @unique
   nip String? @unique
   passwordHash String
+  credentialVersion Int @default(0)
+  passwordChangeRequired Boolean @default(false)
+  temporaryPasswordExpiresAt DateTime?
+  passwordChangedAt DateTime?
+  passwordResetAt DateTime?
+  credentialReviewedAt DateTime?
   name String
   phone String?
   photoData Bytes?

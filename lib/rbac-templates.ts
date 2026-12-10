@@ -60,6 +60,7 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
       "attendance.write.assigned_classes",
       "attendance.export.assigned_classes",
       "students.profile.read.assigned_classes",
+      "students.accounts.manage.assigned_classes",
       "students.violations.read.assigned_classes",
       "students.violations.create.assigned_classes",
       "teachers.directory.read",
@@ -184,7 +185,7 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     key: "wali_murid",
     name: "Wali Murid",
     description:
-      "Belum memiliki permission: resolver hubungan wali↔anak belum ada.",
+      "Akses anak terhubung melalui relasi wali per akun; tanpa permission umum sekolah atau konseling.",
     isSystem: true,
     isProtected: false,
     permissionKeys: [],

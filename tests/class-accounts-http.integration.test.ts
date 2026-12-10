@@ -1,0 +1,462 @@
+import "dotenv/config"
+import { test } from "node:test"
+import { strict as assert } from "node:assert"
+import { randomUUID } from "node:crypto"
+import { spawn, spawnSync } from "node:child_process"
+import { once } from "node:events"
+import { PrismaPg } from "@prisma/adapter-pg"
+import { PrismaClient } from "../app/generated/prisma/client"
+import { hash } from "bcryptjs"
+import { encode } from "next-auth/jwt"
+import { databaseSchema } from "../lib/database-config"
+import { LEGACY_BACKFILL_KEY } from "../lib/rbac-legacy"
+
+test(
+  "class account HTTP: current homeroom scope, guardian provisioning, temporary credentials, forced change and session revocation",
+  { skip: process.env.SISMEPDA_DB_ROLE !== "local", timeout: 210000 },
+  async () => {
+    const url = new URL(process.env.DATABASE_URL!)
+    assert.equal(url.pathname, "/sismepda_dev")
+    assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
+    const root = new PrismaClient({
+      adapter: new PrismaPg(
+        { connectionString: url.toString() },
+        { schema: databaseSchema(url.toString()) },
+      ),
+    })
+    const schema = "class_accounts_" + randomUUID().replaceAll("-", "")
+    assert.match(schema, /^class_accounts_[a-f0-9]{32}$/)
+    await root.$executeRawUnsafe(`CREATE SCHEMA "${schema}"`)
+    url.searchParams.set("schema", schema)
+    const db = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: url.toString() }, { schema }),
+    })
+    const base = "http://localhost:3054",
+      portal = "https://sipintar.smpn2blitar.sch.id",
+      secret = randomUUID() + randomUUID()
+    let server: ReturnType<typeof spawn> | undefined
+    const initial = "Fixture initial password 902!"
+    try {
+      const migrated = spawnSync(
+        process.execPath,
+        ["node_modules/prisma/build/index.js", "migrate", "deploy"],
+        {
+          env: { ...process.env, DATABASE_URL: url.toString() },
+          encoding: "utf8",
+          timeout: 90000,
+        },
+      )
+      assert.equal(migrated.status, 0, "disposable migrations succeed")
+      await db.rbacMigration.create({
+        data: { key: LEGACY_BACKFILL_KEY, status: "COMPLETED" },
+      })
+      const role = async (key: string) =>
+        db.role.upsert({
+          where: { key },
+          create: { key, name: key },
+          update: {},
+        })
+      const guru = await role("guru"),
+        siswa = await role("siswa"),
+        admin = await role("system_admin")
+      await role("wali_murid")
+      const permission = await db.permission.findUniqueOrThrow({
+        where: { key: "students.accounts.manage.assigned_classes" },
+      })
+      await db.rolePermission.upsert({
+        where: {
+          roleId_permissionId: { roleId: guru.id, permissionId: permission.id },
+        },
+        create: { roleId: guru.id, permissionId: permission.id },
+        update: {},
+      })
+      const cookie = async (id: string, version = 0) =>
+        "authjs.session-token=" +
+        (await encode({
+          secret,
+          salt: "authjs.session-token",
+          token: { id, sub: id, credentialVersion: version },
+          maxAge: 1200,
+        }))
+      const teacher = async (name: string, isTeacher = true) =>
+        db.user.create({
+          data: {
+            name,
+            email: randomUUID() + "@example.invalid",
+            passwordHash: await hash(initial, 4),
+            isTeacher,
+            rbacRoles: { create: { roleId: guru.id } },
+          },
+        })
+      const ta = await teacher("Wali kelas A fiktif"),
+        tb = await teacher("Wali kelas B fiktif"),
+        none = await teacher("Guru tanpa kelas fiktif")
+      const ca = await db.schoolClass.create({
+          data: { name: "Kelas A fiktif", grade: "VII", homeroomUserId: ta.id },
+        }),
+        cb = await db.schoolClass.create({
+          data: {
+            name: "Kelas B fiktif",
+            grade: "VIII",
+            homeroomUserId: tb.id,
+          },
+        })
+      const a = await db.student.create({
+          data: {
+            name: "Anak A fiktif",
+            nis: "FA1001",
+            classId: ca.id,
+            birthDate: new Date("2013-06-05"),
+          },
+        }),
+        b = await db.student.create({
+          data: { name: "Anak B fiktif", nis: "FB2002", classId: cb.id },
+        })
+      const aUser = await db.user.create({
+        data: {
+          name: a.name,
+          passwordHash: await hash(initial, 4),
+          studentId: a.id,
+          rbacRoles: { create: { roleId: siswa.id } },
+        },
+      })
+      const aCookie = await cookie(aUser.id),
+        taCookie = await cookie(ta.id),
+        tbCookie = await cookie(tb.id),
+        noneCookie = await cookie(none.id)
+      server = spawn(
+        process.execPath,
+        ["node_modules/next/dist/bin/next", "start", "--port", "3054"],
+        {
+          stdio: "ignore",
+          windowsHide: true,
+          env: {
+            ...process.env,
+            DATABASE_URL: url.toString(),
+            AUTH_SECRET: secret,
+            AUTH_URL: base,
+            AUTH_TRUST_HOST: "true",
+          },
+        },
+      )
+      for (let i = 0; i < 100; i++) {
+        try {
+          if ((await fetch(base + "/api/auth/csrf")).ok) break
+        } catch {}
+        await new Promise((r) => setTimeout(r, 300))
+      }
+      const call = async (
+        session: string,
+        expected: number,
+        path = "/api/e-uks/portal/class-accounts",
+        body?: unknown,
+        origin = portal,
+      ) => {
+        const r = await fetch(base + path, {
+          method: body === undefined ? "GET" : "POST",
+          redirect: "manual",
+          headers: {
+            Cookie: session,
+            Origin: origin,
+            ...(body === undefined
+              ? {}
+              : { "Content-Type": "application/json" }),
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        })
+        assert.equal(r.status, expected, `${path.split("?")[0]} status`)
+        if (path.startsWith("/api/e-uks/portal/"))
+          assert.ok(r.headers.get("cache-control")?.includes("no-store"))
+        return r.json()
+      }
+      const login = async (
+        identifier: string,
+        password: string,
+        success = true,
+      ) => {
+        const csrf = await fetch(base + "/api/auth/csrf")
+        const payload = await csrf.json()
+        const csrfCookies = csrf.headers
+          .getSetCookie()
+          .map((v) => v.split(";")[0])
+          .join("; ")
+        const r = await fetch(base + "/api/auth/callback/credentials", {
+          method: "POST",
+          redirect: "manual",
+          headers: {
+            Cookie: csrfCookies,
+            Origin: base,
+            "Content-Type": "application/x-www-form-urlencoded",
+            "X-Auth-Return-Redirect": "1",
+          },
+          body: new URLSearchParams({
+            csrfToken: payload.csrfToken,
+            identifier,
+            password,
+            callbackUrl: base + "/",
+          }),
+        })
+        const target = await r.json()
+        assert.equal(
+          new URL(target.url).searchParams.has("error"),
+          !success,
+          "credential login expected result",
+        )
+        const session = r.headers
+          .getSetCookie()
+          .find((v) => v.startsWith("authjs.session-token="))
+        if (success) assert.ok(session, "login returns a session")
+        return session?.split(";")[0] ?? ""
+      }
+      await call("", 401)
+      await call(noneCookie, 403)
+      await call(aCookie, 403)
+      await call(
+        taCookie,
+        400,
+        "/api/e-uks/portal/class-accounts?classId=" + cb.id,
+      )
+      const roster = await call(taCookie, 200)
+      assert.deepEqual(
+        roster.students.map((s: { id: string }) => s.id),
+        [a.id],
+      )
+      assert.equal(roster.students[0].student.state, "existing")
+      assert.ok(!JSON.stringify(roster).includes("passwordHash"))
+      await call(taCookie, 404, undefined, {
+        studentId: b.id,
+        kind: "student",
+        action: "create",
+      })
+      await call(tbCookie, 404, undefined, {
+        studentId: a.id,
+        kind: "student",
+        action: "reset",
+      })
+      await call(taCookie, 400, undefined, {
+        studentId: a.id,
+        kind: "student",
+        action: "reset",
+        userId: tb.id,
+      })
+      await call(taCookie, 400, undefined, {
+        studentId: a.id,
+        kind: "student",
+        action: "reset",
+        password: "050613",
+      })
+      await call(
+        taCookie,
+        403,
+        undefined,
+        { studentId: a.id, kind: "guardian", action: "create" },
+        "https://foreign.invalid",
+      )
+      const created = await call(taCookie, 200, undefined, {
+        studentId: a.id,
+        kind: "guardian",
+        action: "create",
+      })
+      assert.equal(created.login, "wali-" + a.nis)
+      assert.ok(created.temporaryPassword.length >= 15)
+      const link = await db.studentGuardianAccount.findUniqueOrThrow({
+        where: { studentId: a.id },
+      })
+      assert.equal(await db.studentGuardianAccount.count(), 1)
+      await assert.rejects(() =>
+        db.studentGuardianAccount.create({
+          data: { studentId: a.id, userId: tb.id },
+        }),
+      )
+      await call(taCookie, 409, undefined, {
+        studentId: a.id,
+        kind: "guardian",
+        action: "create",
+      })
+      let guardianSession = await login(
+        created.login,
+        created.temporaryPassword,
+      )
+      let me = await call(guardianSession, 200, "/api/e-uks/portal/me")
+      assert.equal(me.passwordChangeRequired, true)
+      assert.ok(
+        Object.values(me.capabilities).every((value) => value === false),
+      )
+      for (const path of [
+        "/api/e-uks/portal/guardian?section=visits",
+        "/api/e-uks/portal/counseling/chat?view=threads",
+        "/api/e-uks/portal/self?section=profile",
+        "/api/e-uks/portal/class-accounts",
+      ])
+        await call(guardianSession, 428, path)
+      const page = await fetch(base + "/e-uks", {
+        headers: { Cookie: guardianSession },
+        redirect: "manual",
+      })
+      assert.ok([302, 303, 307].includes(page.status))
+      assert.equal(
+        new URL(page.headers.get("location")!).pathname,
+        "/ganti-password",
+      )
+      await call(guardianSession, 400, "/api/e-uks/portal/password", {
+        currentPassword: "wrong",
+        newPassword: "Fixture guardian private 902!",
+      })
+      await call(guardianSession, 400, "/api/e-uks/portal/password", {
+        currentPassword: created.temporaryPassword,
+        newPassword: "short",
+      })
+      await call(guardianSession, 200, "/api/e-uks/portal/password", {
+        currentPassword: created.temporaryPassword,
+        newPassword: "Fixture guardian private 902!",
+      })
+      await call(guardianSession, 401, "/api/e-uks/portal/me")
+      await login(created.login, created.temporaryPassword, false)
+      guardianSession = await login(
+        created.login,
+        "Fixture guardian private 902!",
+      )
+      me = await call(guardianSession, 200, "/api/e-uks/portal/me")
+      assert.equal(me.capabilities.guardian, true)
+      assert.equal(me.passwordChangeRequired, false)
+      const health = await call(
+        guardianSession,
+        200,
+        "/api/e-uks/portal/guardian?section=visits",
+      )
+      assert.equal(health.child.name, a.name)
+      await call(
+        guardianSession,
+        403,
+        "/api/e-uks/portal/counseling/chat?view=threads",
+      )
+      const reset = await call(taCookie, 200, undefined, {
+        studentId: a.id,
+        kind: "student",
+        action: "reset",
+        password: "Fixture temporary chosen 902!",
+      })
+      assert.equal(reset.temporaryPassword, "Fixture temporary chosen 902!")
+      await call(aCookie, 401, "/api/e-uks/portal/me")
+      await login(a.nis!, initial, false)
+      const tempStudent = await login(a.nis!, reset.temporaryPassword)
+      await call(tempStudent, 428, "/api/e-uks/portal/student?section=card")
+      await call(tempStudent, 200, "/api/e-uks/portal/password", {
+        currentPassword: reset.temporaryPassword,
+        newPassword: "Fixture student private 903!",
+      })
+      const privateStudent = await login(a.nis!, "Fixture student private 903!")
+      await call(privateStudent, 200, "/api/e-uks/portal/self?section=profile")
+      // Resetting guardian leaves the child's credentials/session intact.
+      const resetGuardian = await call(taCookie, 200, undefined, {
+        studentId: a.id,
+        kind: "guardian",
+        action: "reset",
+      })
+      await call(guardianSession, 401, "/api/e-uks/portal/me")
+      await call(privateStudent, 200, "/api/e-uks/portal/me")
+      const expired = await login(
+        created.login,
+        resetGuardian.temporaryPassword,
+      )
+      await db.user.update({
+        where: { id: link.userId },
+        data: { temporaryPasswordExpiresAt: new Date(Date.now() - 1000) },
+      })
+      await call(expired, 401, "/api/e-uks/portal/me")
+      await login(created.login, resetGuardian.temporaryPassword, false)
+      // Existing DOB defaults are restricted even with an already issued cookie.
+      await db.user.update({
+        where: { id: aUser.id },
+        data: {
+          passwordHash: await hash("050613", 4),
+          credentialReviewedAt: null,
+          passwordChangeRequired: false,
+          temporaryPasswordExpiresAt: null,
+        },
+      })
+      const legacy = await cookie(
+        aUser.id,
+        (await db.user.findUniqueOrThrow({ where: { id: aUser.id } }))
+          .credentialVersion,
+      )
+      await call(legacy, 428, "/api/e-uks/portal/student?section=card")
+      assert.equal(
+        (await call(legacy, 200, "/api/e-uks/portal/me"))
+          .passwordChangeRequired,
+        true,
+      )
+      // No reset of privileged mixed-role targets, even when linked to this child.
+      await db.userRole.create({ data: { userId: aUser.id, roleId: admin.id } })
+      await call(taCookie, 403, undefined, {
+        studentId: a.id,
+        kind: "student",
+        action: "reset",
+      })
+      await db.userRole.delete({
+        where: { userId_roleId: { userId: aUser.id, roleId: admin.id } },
+      })
+      // Moving a child immediately revokes the previous homeroom's authority.
+      await db.student.update({ where: { id: a.id }, data: { classId: cb.id } })
+      await call(taCookie, 404, undefined, {
+        studentId: a.id,
+        kind: "student",
+        action: "reset",
+      })
+      assert.equal((await call(taCookie, 200)).students.length, 0)
+      await db.userRole.delete({
+        where: { userId_roleId: { userId: tb.id, roleId: guru.id } },
+      })
+      await call(tbCookie, 403)
+      const logs = await db.auditLog.findMany({
+        where: { entity: "UserAuthority" },
+        select: { before: true, after: true, summary: true },
+      })
+      const audit = JSON.stringify(logs)
+      for (const sensitive of [
+        created.temporaryPassword,
+        reset.temporaryPassword,
+        resetGuardian.temporaryPassword,
+        "passwordHash",
+      ])
+        assert.ok(!audit.includes(sensitive))
+      assert.ok(logs.length >= 5)
+
+      if (process.env.SIPINTAR_CLASS_BROWSER_CHECK) {
+        // Fresh independent fixture for the real frontend bridge.
+        await db.userRole.create({ data: { userId: tb.id, roleId: guru.id } })
+        const bridge = spawnSync(
+          process.execPath,
+          [process.env.SIPINTAR_CLASS_BROWSER_CHECK],
+          {
+            windowsHide: true,
+            encoding: "utf8",
+            timeout: 80000,
+            input: JSON.stringify({
+              base,
+              teacher: tbCookie,
+              studentId: b.id,
+              login: b.nis,
+            }),
+          },
+        )
+        assert.equal(bridge.status, 0, "native class browser: " + bridge.stderr)
+        assert.ok(bridge.stdout.includes("NATIVE_CLASS_ACCOUNTS=OK"))
+      }
+    } finally {
+      if (server?.pid) {
+        if (process.platform === "win32")
+          spawnSync("taskkill", ["/PID", String(server.pid), "/T", "/F"], {
+            stdio: "ignore",
+          })
+        else {
+          server.kill("SIGTERM")
+          await once(server, "exit").catch(() => {})
+        }
+      }
+      await db.$disconnect()
+      await root.$executeRawUnsafe(`DROP SCHEMA "${schema}" CASCADE`)
+      await root.$disconnect()
+    }
+  },
+)

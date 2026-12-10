@@ -11,7 +11,12 @@
 import { prisma } from "@/lib/prisma"
 import { canReadOwnMenstruation } from "@/lib/menstruation-access"
 import { deriveNavGrants } from "@/lib/nav-grants"
-import { RbacNotReadyError, UnauthorizedError, getAuthorizationContext } from "@/lib/rbac-access"
+import {
+  RbacNotReadyError,
+  UnauthorizedError,
+  PasswordChangeRequiredError,
+  getAuthorizationContext,
+} from "@/lib/rbac-access"
 
 export type NavIdentity = {
   readonly grants: string[]
@@ -30,7 +35,10 @@ export async function readNavGrants(): Promise<NavIdentity> {
         })
       : null
     return {
-      canReadOwnMenstruation: canReadOwnMenstruation(context.grants, account?.linkedStudent ?? null),
+      canReadOwnMenstruation: canReadOwnMenstruation(
+        context.grants,
+        account?.linkedStudent ?? null,
+      ),
       // `context.grants` sudah merupakan grant EFEKTIF (lihat
       // `lib/rbac.ts#effectiveGrants`), jadi bypass system admin ikut
       // tercermin tanpa memateralisasi satu pun baris RolePermission.
@@ -38,7 +46,11 @@ export async function readNavGrants(): Promise<NavIdentity> {
       roleNames: context.roles.map((role) => role.name),
     }
   } catch (error) {
-    if (error instanceof UnauthorizedError || error instanceof RbacNotReadyError) {
+    if (
+      error instanceof UnauthorizedError ||
+      error instanceof RbacNotReadyError ||
+      error instanceof PasswordChangeRequiredError
+    ) {
       return { grants: [], roleNames: [], canReadOwnMenstruation: false }
     }
     throw error

@@ -50,7 +50,7 @@ test("SIPINTAR own data: account binding, QR compatibility, isolation, inactive 
   await db.studentQrCredential.updateMany({where:{studentId:a.student.id},data:{revokedAt:new Date()}})
   assert.equal((await call(a.cookie,"student?section=card",200)).qrImage,null)
   await db.student.update({where:{id:a.student.id},data:{active:false}})
-  await call(a.cookie,"student?section=visits",403)
+  await call(a.cookie,"student?section=visits",401) // Inactive linked pupil invalidates the current-user session guard.
   await db.user.update({where:{id:b.user.id},data:{active:false}})
   await call(b.cookie,"me",401)
  }finally{

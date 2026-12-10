@@ -17,7 +17,12 @@
  */
 import { NextResponse } from "next/server"
 
-import { ForbiddenError, RbacNotReadyError, UnauthorizedError } from "@/lib/rbac-access"
+import {
+  ForbiddenError,
+  RbacNotReadyError,
+  UnauthorizedError,
+  PasswordChangeRequiredError,
+} from "@/lib/rbac-access"
 import { PermissionCatalogDesyncError } from "@/lib/rbac-stores"
 import { UploadPolicyError } from "@/lib/upload-policy"
 
@@ -38,6 +43,8 @@ export class ApiError extends Error {
 }
 
 export function describeAuthFailure(error: unknown): ApiFailure {
+  if (error instanceof PasswordChangeRequiredError)
+    return { status: 428, error: error.message }
   if (error instanceof UnauthorizedError) {
     return { status: 401, error: "Sesi tidak valid atau akun tidak aktif" }
   }
@@ -63,7 +70,10 @@ export function describeAuthFailure(error: unknown): ApiFailure {
   // muncul di mana pun. Key permission bukan data sensitif; stack dan detail
   // koneksi tetap tidak ikut dikirim ke klien.
   if (error instanceof PermissionCatalogDesyncError) {
-    console.error(`[rbac] katalog permission tertinggal: ${error.missingKeys.join(", ")}`, error)
+    console.error(
+      `[rbac] katalog permission tertinggal: ${error.missingKeys.join(", ")}`,
+      error,
+    )
     return {
       status: 503,
       error:
@@ -79,8 +89,12 @@ export function describeAuthFailure(error: unknown): ApiFailure {
  * `fallbackMessage` hanya dipakai untuk kegagalan 500 sehingga tiap endpoint
  * tetap bisa memberi pesan yang sesuai konteksnya tanpa mengubah status.
  */
-export function authFailureResponse(error: unknown, fallbackMessage?: string): NextResponse {
+export function authFailureResponse(
+  error: unknown,
+  fallbackMessage?: string,
+): NextResponse {
   const failure = describeAuthFailure(error)
-  const message = failure.status === 500 && fallbackMessage ? fallbackMessage : failure.error
+  const message =
+    failure.status === 500 && fallbackMessage ? fallbackMessage : failure.error
   return NextResponse.json({ error: message }, { status: failure.status })
 }
