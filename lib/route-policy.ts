@@ -62,6 +62,13 @@ const PUBLIC_ROUTES: readonly {
  * tidak pernah tanpa sengaja mempublikasikan seluruh subtree di bawahnya.
  */
 export function routePolicy(path: string, method = "GET"): RoutePolicy {
+  // SSE must reach its own current-RBAC guard, including JSON denials and CORS
+  // preflight, rather than redirecting EventSource to an HTML login page.
+  if (
+    path === "/api/e-uks/portal/counseling/events" &&
+    ["GET", "OPTIONS"].includes(method)
+  )
+    return "public"
   if (
     path === "/api/e-uks/portal/workspace" &&
     ["POST", "DELETE", "OPTIONS"].includes(method)

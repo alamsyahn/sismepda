@@ -69,3 +69,11 @@ test("showcase exposes only read-only editorial routes and never the old protect
   }
   for (const path of ["/api/e-uks/portal/showcase/student/fictional/photo", "/api/e-uks/officers/fictional/photo", "/api/e-uks/profile", "/api/e-uks/portal/showcase/officer/../photo"]) assert.equal(isPublicRoute(path), false)
 })
+test("counseling SSE defers GET authentication to its JSON/RBAC handler only", () => {
+  const path = "/api/e-uks/portal/counseling/events"
+  assert.equal(routePolicy(path, "GET"), "public")
+  assert.equal(routePolicy(path, "OPTIONS"), "public")
+  for (const method of ["POST", "PUT", "DELETE"])
+    assert.equal(routePolicy(path, method), "authenticated")
+  assert.equal(routePolicy(path + "/extra"), "authenticated")
+})

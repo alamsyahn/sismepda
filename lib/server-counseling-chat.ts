@@ -23,6 +23,8 @@ const selection = {
   authorId: true,
   body: true,
   fromSender: true,
+  readByParticipant: true,
+  readByCounselor: true,
   createdAt: true,
   version: true,
   editedAt: true,
@@ -85,6 +87,7 @@ export async function listChatMessages(
     messages: visible.reverse().map((row) => ({
       id: row.id,
       fromSender: row.fromSender,
+      read: row.fromSender ? row.readByCounselor : row.readByParticipant,
       body: row.withdrawnAt ? withdrawnText : row.body,
       createdAt: row.createdAt.toISOString(),
       version: row.version,
@@ -206,6 +209,7 @@ export async function chatThreads(
   const threads = await Promise.all(
     entries.map(async (row) => {
       const topic = await chatTopic(actor, row.id)
+      const participant = topic.ownerId === actor.id
       const query = {
         where: {
           conversationId: row.id,
@@ -224,10 +228,10 @@ export async function chatThreads(
           conversationId: row.id,
           withdrawnAt: null,
           ...hidden(actor, topic),
-          fromSender: !staff,
-          ...(staff
-            ? { readByCounselor: false }
-            : { readByParticipant: false }),
+          fromSender: !participant,
+          ...(participant
+            ? { readByParticipant: false }
+            : { readByCounselor: false }),
         },
       }
       const unread = row.anonymous
@@ -236,10 +240,11 @@ export async function chatThreads(
       return {
         id: row.id,
         anonymous: row.anonymous,
+        participant,
         name: row.name,
         className: row.className,
         unread,
-        needsReply: !!last[0]?.fromSender,
+        needsReply: !participant && !!last[0]?.fromSender,
         lastAt: (last[0]?.createdAt ?? row.createdAt).toISOString(),
       }
     }),

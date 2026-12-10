@@ -348,6 +348,76 @@ test(
         false,
       )
       const msg = (await messages(a.cookie, anon))[0]
+      assert.equal(msg.read, false)
+      assert.equal(anonymous.participant, false)
+      await call(bk2.cookie, 200, "", {
+        action: "read", conversationId: anon, through: msg.id,
+      })
+      assert.equal((await messages(a.cookie, anon))[0].read, true)
+      assert.equal((await call(bk.cookie, 200, "?view=threads&staff=1")).threads.find((t: { id: string }) => t.id === anon).unread, 0)
+
+      // A real authenticated stream sees DB writes from any server/native path.
+      // It carries only a refresh marker; data still comes from authorized APIs.
+      const watch = async (cookie: string) => {
+        const controller = new AbortController()
+        const response = await fetch(base + "/api/e-uks/portal/counseling/events", {
+          headers: { Cookie: cookie, Origin: portal },
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
+        })
+        assert.equal(response.status, 200)
+        assert.equal(response.headers.get("content-type"), "text/event-stream")
+        assert.ok(response.headers.get("cache-control")?.includes("no-store"))
+        assert.equal(response.headers.get("access-control-allow-origin"), portal)
+        const reader = response.body!.getReader()
+        let buffer = ""
+        const next = async () => {
+          while (true) {
+            const boundary = buffer.indexOf("\n\n")
+            if (boundary >= 0) {
+              const event = buffer.slice(0, boundary)
+              buffer = buffer.slice(boundary + 2)
+              if (event.includes("event: refresh")) {
+                assert.match(event, /data: \{\}/)
+                assert.ok(!event.includes(a.id) && !event.includes("fiktif"))
+                return
+              }
+              continue
+            }
+            const chunk = await reader.read()
+            assert.equal(chunk.done, false)
+            buffer += new TextDecoder().decode(chunk.value)
+          }
+        }
+        await next()
+        return { next, close: () => { controller.abort(); return reader.cancel().catch(() => {}) } }
+      }
+      for (const [cookie, status] of [["", 401], [guardian.cookie, 403]] as const)
+        await call(cookie, status, "", undefined, "/api/e-uks/portal/counseling/events")
+      const ownerStream = await watch(a.cookie)
+      const teamStream = await watch(bk.cookie)
+      try {
+        await send(bk.cookie, named, "Balasan realtime fiktif")
+        await ownerStream.next()
+        const latest = (await messages(a.cookie, named)).at(-1)
+        assert.equal(latest.read, false)
+        assert.equal((await call(a.cookie, 200)).threads.find((t: { id: string }) => t.id === named).unread, 1)
+        // Consume the send event before waiting for the read-state event.
+        await teamStream.next()
+        await call(a.cookie, 200, "", { action: "read", conversationId: named, through: latest.id })
+        await teamStream.next()
+        assert.equal((await messages(bk.cookie, named)).at(-1).read, true)
+      } finally {
+        await Promise.all([ownerStream.close(), teamStream.close()])
+      }
+      const self = await start(bk.cookie, false)
+      await send(bk.cookie, self, "Petugas sebagai peserta fiktif")
+      const selfThread = (await call(bk.cookie, 200, "?view=threads&staff=1")).threads.find((t: { id: string }) => t.id === self)
+      assert.equal(selfThread.participant, true)
+      assert.equal(selfThread.unread, 0, "own outgoing messages are never unread")
+      await send(bk2.cookie, self, "Balasan untuk petugas fiktif")
+      assert.equal((await call(bk.cookie, 200, "?view=threads&staff=1")).threads.find((t: { id: string }) => t.id === self).unread, 1)
+      await call(bk.cookie, 200, "", { action: "read", conversationId: self, through: (await messages(bk.cookie, self)).at(-1).id })
+      assert.equal((await call(bk.cookie, 200, "?view=threads&staff=1")).threads.find((t: { id: string }) => t.id === self).unread, 0)
       assert.equal(msg.canEdit, true)
       assert.equal(msg.canHistory, false)
       assert.ok(!JSON.stringify(await messages(bk.cookie, anon)).includes(a.id))
@@ -645,7 +715,7 @@ test(
               guardian: guardian.cookie,
             }),
             encoding: "utf8",
-            timeout: 70000,
+            timeout: 120000,
             windowsHide: true,
           },
         )
