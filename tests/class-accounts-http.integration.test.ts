@@ -243,7 +243,7 @@ test(
         studentId: a.id,
         kind: "student",
         action: "reset",
-        password: "050613",
+        password: "05061",
       })
       await call(
         taCookie,
@@ -300,7 +300,7 @@ test(
       )
       await call(guardianSession, 400, "/api/e-uks/portal/password", {
         currentPassword: "wrong",
-        newPassword: "Fixture guardian private 902!",
+        newPassword: "aaaaaa",
       })
       await call(guardianSession, 400, "/api/e-uks/portal/password", {
         currentPassword: created.temporaryPassword,
@@ -308,13 +308,13 @@ test(
       })
       await call(guardianSession, 200, "/api/e-uks/portal/password", {
         currentPassword: created.temporaryPassword,
-        newPassword: "Fixture guardian private 902!",
+        newPassword: "aaaaaa",
       })
       await call(guardianSession, 401, "/api/e-uks/portal/me")
       await login(created.login, created.temporaryPassword, false)
       guardianSession = await login(
         created.login,
-        "Fixture guardian private 902!",
+        "aaaaaa",
       )
       me = await call(guardianSession, 200, "/api/e-uks/portal/me")
       assert.equal(me.capabilities.guardian, true)
@@ -334,18 +334,18 @@ test(
         studentId: a.id,
         kind: "student",
         action: "reset",
-        password: "Fixture temporary chosen 902!",
+        password: "050613",
       })
-      assert.equal(reset.temporaryPassword, "Fixture temporary chosen 902!")
+      assert.equal(reset.temporaryPassword, "050613")
       await call(aCookie, 401, "/api/e-uks/portal/me")
       await login(a.nis!, initial, false)
       const tempStudent = await login(a.nis!, reset.temporaryPassword)
       await call(tempStudent, 428, "/api/e-uks/portal/student?section=card")
       await call(tempStudent, 200, "/api/e-uks/portal/password", {
         currentPassword: reset.temporaryPassword,
-        newPassword: "Fixture student private 903!",
+        newPassword: "FA1001",
       })
-      const privateStudent = await login(a.nis!, "Fixture student private 903!")
+      const privateStudent = await login(a.nis!, "FA1001")
       await call(privateStudent, 200, "/api/e-uks/portal/self?section=profile")
       // Resetting guardian leaves the child's credentials/session intact.
       const resetGuardian = await call(taCookie, 200, undefined, {

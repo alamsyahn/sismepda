@@ -304,7 +304,7 @@ export function GuruInputForm() {
                   </button>
                 </div>
                 <p className={cn("text-xs", passwordError ? "text-destructive" : "text-muted-foreground")}>
-                  {passwordError ?? "Gunakan minimal 8 karakter."}
+                  {passwordError ?? "Gunakan minimal 6 karakter."}
                 </p>
               </div>
 

@@ -21,6 +21,7 @@
  */
 
 import { z } from "zod"
+import { validPrivatePassword, PASSWORD_LENGTH_MESSAGE } from "./credential-policy"
 
 /** Field teknis/otorisasi yang tidak boleh pernah datang dari payload guru. */
 export const TEACHER_FORBIDDEN_FIELDS = [
@@ -78,7 +79,7 @@ export const teacherCreateSchema = z
     email: teacherEmailSchema.optional().default(""),
     name: teacherNameSchema,
     phone: teacherPhoneSchema.optional().default(""),
-    password: z.string().min(8).max(128),
+    password: z.string().refine(validPrivatePassword, PASSWORD_LENGTH_MESSAGE),
   })
   .strict()
   .refine((value) => Boolean(value.nip || value.email), {

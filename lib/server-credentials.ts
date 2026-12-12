@@ -2,7 +2,7 @@ import { compare, hash } from "bcryptjs"
 import { prisma } from "./prisma"
 import { ApiError } from "./api-errors"
 import { requireCredentialUser } from "./rbac-access"
-import { validPrivatePassword, birthPassword } from "./credential-policy"
+import { validPrivatePassword, PASSWORD_LENGTH_MESSAGE } from "./credential-policy"
 import { recordAuditLog } from "./audit-log"
 import { z } from "zod"
 import { consumeLoginAttempt, clearLoginFailures } from "./login-rate-limit"
@@ -19,7 +19,7 @@ export async function changeOwnCredential(input: unknown, request: Request) {
   if (!parsed.success || !validPrivatePassword(parsed.data.newPassword))
     throw new ApiError(
       400,
-      "Gunakan kata sandi minimal 15 karakter (maksimal 72 byte), misalnya rangkaian beberapa kata.",
+      PASSWORD_LENGTH_MESSAGE,
     )
   const { currentPassword, newPassword } = parsed.data
   if (!consumeLoginAttempt(request, `credential-change:${actor.id}`))
@@ -32,25 +32,12 @@ export async function changeOwnCredential(input: unknown, request: Request) {
     select: {
       passwordHash: true,
       credentialVersion: true,
-      linkedStudent: { select: { birthDate: true, nis: true } },
-      guardianAccount: {
-        select: { student: { select: { birthDate: true, nis: true } } },
-      },
     },
   })
   if (!(await compare(currentPassword, row.passwordHash)))
     throw new ApiError(400, "Kata sandi saat ini tidak sesuai.")
   if (await compare(newPassword, row.passwordHash))
     throw new ApiError(400, "Kata sandi baru harus berbeda.")
-  const child = row.linkedStudent ?? row.guardianAccount?.student
-  if (
-    newPassword === birthPassword(child?.birthDate) ||
-    newPassword === child?.nis
-  )
-    throw new ApiError(
-      400,
-      "Jangan gunakan NIS atau tanggal lahir sebagai kata sandi.",
-    )
   const passwordHash = await hash(newPassword, 12)
   await prisma.$transaction(async (tx) => {
     const changed = await tx.user.updateMany({

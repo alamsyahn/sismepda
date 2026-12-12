@@ -1,5 +1,7 @@
 "use client"
 
+import { validPrivatePassword, PASSWORD_LENGTH_MESSAGE } from "@/lib/credential-policy"
+
 import { useEffect, useRef, useState } from "react"
 import { Loader2, Save, Trash2, Upload } from "lucide-react"
 import { toast } from "sonner"
@@ -240,8 +242,8 @@ export function TeacherEditDialog({
         return
       }
     }
-    if (password && password.length < 8) {
-      toast.error("Password baru minimal 8 karakter")
+    if (password && !validPrivatePassword(password)) {
+      toast.error(PASSWORD_LENGTH_MESSAGE)
       return
     }
 
@@ -530,7 +532,7 @@ export function TeacherEditDialog({
                   autoComplete="new-password"
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
-                  placeholder="Minimal 8 karakter"
+                  placeholder="Minimal 6 karakter"
                 />
               </div>
             </section>

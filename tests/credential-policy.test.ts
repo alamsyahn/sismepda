@@ -5,13 +5,13 @@ import {
   credentialVersionMatches,
   validPrivatePassword,
 } from "../lib/credential-policy"
-test("credentials reject weak defaults and bcrypt truncation; legacy claims cannot survive reset", () => {
+test("credentials accept six characters without composition rules and reject bcrypt truncation", () => {
   assert.equal(birthPassword(new Date("2013-06-05")), "050613")
   assert.equal(birthPassword(null), null)
-  assert.equal(validPrivatePassword("050613"), false)
-  assert.equal(validPrivatePassword("🙂😀😃😄😁😆😅😂🤣🥲☺️😊"), false)
-  assert.equal(validPrivatePassword("123456789012345"), false)
-  assert.equal(validPrivatePassword("a".repeat(20)), false)
+  assert.equal(validPrivatePassword("05061"), false)
+  assert.equal(validPrivatePassword("🙂".repeat(6)), true)
+  assert.equal(validPrivatePassword("123456"), true)
+  assert.equal(validPrivatePassword("a".repeat(6)), true)
   assert.equal(validPrivatePassword("🙂".repeat(19)), false)
   assert.equal(validPrivatePassword("Tiga kata pribadi fiktif 903!"), true)
   assert.equal(credentialVersionMatches(0, undefined), true)

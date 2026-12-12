@@ -1,3 +1,5 @@
+import { validPrivatePassword, PASSWORD_LENGTH_MESSAGE } from "./credential-policy"
+
 import { parseDelimitedText } from "@/lib/csv"
 
 // ---------- Prefix / sapaan ----------
@@ -107,8 +109,8 @@ export function validateGuru(values: {
 
   if (!values.password) {
     errors.password = "Password wajib diisi"
-  } else if (values.password.length < 8) {
-    errors.password = "Password minimal 8 karakter"
+  } else if (!validPrivatePassword(values.password)) {
+    errors.password = PASSWORD_LENGTH_MESSAGE
   }
 
   if (values.password && values.konfirmasi !== values.password) {
@@ -243,7 +245,7 @@ export function parseGuruCsv(
       status = "telepon_tidak_valid"
     } else if (!password) {
       status = "password_kosong"
-    } else if (password.length < 8) {
+    } else if (!validPrivatePassword(password)) {
       status = "password_lemah"
     }
 
@@ -279,7 +281,7 @@ export const guruCsvStatusMeta: Record<
   nama_kosong: { label: "Nama lengkap kosong", tone: "error" },
   telepon_tidak_valid: { label: "Nomor telepon tidak valid", tone: "error" },
   password_kosong: { label: "Password kosong", tone: "error" },
-  password_lemah: { label: "Password kurang dari 8 karakter", tone: "error" },
+  password_lemah: { label: PASSWORD_LENGTH_MESSAGE, tone: "error" },
 }
 
 export const GURU_CSV_TEMPLATE = `nip,email,sapaan,nama_lengkap,nomor_telepon,password

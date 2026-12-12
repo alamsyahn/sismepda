@@ -265,7 +265,7 @@ export function GuruCsvUpload() {
               <li>• Minimal salah satu NIP atau email wajib diisi dan harus unik.</li>
               <li>• Atur kolom NIP sebagai teks bila diedit di Excel agar nol depan tidak hilang.</li>
               <li>• Sapaan dan telepon boleh dikosongkan; nama lengkap dan password wajib diisi.</li>
-              <li>• Password minimal 8 karakter.</li>
+              <li>• Kata sandi minimal 6 karakter dan maksimal 72 byte.</li>
               <li>• NIP atau email yang sudah terdaftar akan dilewati, data lama tidak ditimpa.</li>
             </ul>
             <Button variant="outline" className="shrink-0" onClick={handleDownloadTemplate}>

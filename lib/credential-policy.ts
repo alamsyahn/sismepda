@@ -1,14 +1,10 @@
 /** Pure credential rules; never log inputs. bcrypt only uses the first 72 bytes. */
+export const MIN_PASSWORD_LENGTH = 6
+export const PASSWORD_LENGTH_MESSAGE = "Kata sandi minimal 6 karakter dan maksimal 72 byte."
+
 export function validPrivatePassword(value: string): boolean {
-  return (
-    Array.from(value).length >= 15 &&
-    value.length <= 128 &&
-    new TextEncoder().encode(value).length <= 72 &&
-    !/^(.)\1+$/u.test(value) &&
-    !["passwordpassword", "123456789012345", "qwertyuiopasdfgh"].includes(
-      value.toLowerCase(),
-    )
-  )
+  return Array.from(value).length >= MIN_PASSWORD_LENGTH &&
+    new TextEncoder().encode(value).length <= 72
 }
 export function birthPassword(birthDate: Date | null | undefined) {
   if (!birthDate) return null

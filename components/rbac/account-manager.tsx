@@ -1,5 +1,7 @@
 "use client"
 
+import { validPrivatePassword } from "@/lib/credential-policy"
+
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { KeyRound, Loader2, ShieldAlert, Trash2, UserCog } from "lucide-react"
@@ -300,7 +302,7 @@ export function AccountManager({
           <DialogFooter>
             <DialogClose render={<Button variant="outline" disabled={busy} />}>Batal</DialogClose>
             <Button
-              disabled={busy || password.length < 8}
+              disabled={busy || !validPrivatePassword(password)}
               onClick={() =>
                 resetting &&
                 submit(`/api/rbac/accounts/${resetting.id}`, "PATCH", { password }, "Sandi direset")

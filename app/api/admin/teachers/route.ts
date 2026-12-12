@@ -202,6 +202,7 @@ export async function POST(request: Request) {
       name: row.name,
       phone: row.phone || null,
       passwordHash: await hash(row.password, 12),
+      passwordChangeRequired: true,
       role: "GURU" as const,
       // Identitas bisnis baru: akun guru yang dibuat lewat layar ini memang
       // record guru. Kolom legacy tetap diisi sampai fase kontraksi.

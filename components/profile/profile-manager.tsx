@@ -47,7 +47,7 @@ import {
   splitPrefixedName,
 } from "@/lib/guru-input"
 import { PROFILE_PHOTO_TYPES } from "@/lib/profile"
-import { validPrivatePassword } from "@/lib/credential-policy"
+import { validPrivatePassword, PASSWORD_LENGTH_MESSAGE } from "@/lib/credential-policy"
 
 export type ProfileData = {
   id: string
@@ -240,7 +240,7 @@ export function ProfileManager({
   async function savePassword(event: React.FormEvent) {
     event.preventDefault()
     if (!validPrivatePassword(newPassword)) {
-      toast.error("Password baru minimal 15 karakter dan maksimal 72 byte")
+      toast.error(PASSWORD_LENGTH_MESSAGE)
       return
     }
     if (newPassword !== confirmPassword) {
@@ -410,7 +410,7 @@ export function ProfileManager({
                 Ubah Password
               </CardTitle>
               <CardDescription>
-                Gunakan minimal 15 karakter, maksimal 72 byte. Setelah berhasil,
+                Minimal 6 karakter. Setelah berhasil,
                 masuk kembali dengan password baru.
               </CardDescription>
             </CardHeader>

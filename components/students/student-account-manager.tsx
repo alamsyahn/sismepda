@@ -1,5 +1,7 @@
 "use client"
 
+import { MIN_PASSWORD_LENGTH } from "@/lib/credential-policy"
+
 import { useState, type FormEvent } from "react"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -47,7 +49,7 @@ export function StudentAccountManager({ students }: { students: StudentAccountRo
           </select>
         </div>
         <div className="space-y-2"><Label htmlFor="student-account-email">Email kontak (opsional)</Label><Input id="student-account-email" type="email" autoComplete="off" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} disabled={busy} /></div>
-        <div className="space-y-2"><Label htmlFor="student-account-password">Sandi awal</Label><Input id="student-account-password" type="password" autoComplete="new-password" minLength={8} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} disabled={busy} required /><p className="text-xs text-muted-foreground">8–128 karakter untuk pembuatan manual. Akun massal disiapkan oleh operator sekolah.</p></div>
+        <div className="space-y-2"><Label htmlFor="student-account-password">Sandi awal</Label><Input id="student-account-password" type="password" autoComplete="new-password" minLength={MIN_PASSWORD_LENGTH} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} disabled={busy} required /><p className="text-xs text-muted-foreground">Minimal 6 karakter dan maksimal 72 byte. Akun massal disiapkan oleh operator sekolah.</p></div>
         <Button type="submit" disabled={busy || available.length === 0}>{busy ? "Membuat…" : "Buat akun"}</Button>
         <p role="status" aria-live="polite" className="text-sm">{message}</p>
       </form>

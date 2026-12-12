@@ -8,7 +8,7 @@ import { getAuthorizationContext, requireCredentialUser } from "./rbac-access"
 import { ApiError } from "./api-errors"
 import { recordAuditLog } from "./audit-log"
 import { lockSystemAdminPopulation } from "./rbac-invariants-db"
-import { validPrivatePassword } from "./credential-policy"
+import { validPrivatePassword, PASSWORD_LENGTH_MESSAGE } from "./credential-policy"
 
 const permission = "students.accounts.manage.assigned_classes"
 export async function classAccountClass() {
@@ -117,7 +117,7 @@ export async function mutateClassAccount(input: unknown) {
   if (body.password !== undefined && !validPrivatePassword(body.password))
     throw new ApiError(
       400,
-      "Password sementara minimal 15 karakter dan maksimal 72 byte.",
+      PASSWORD_LENGTH_MESSAGE,
     )
   const { actorId, actorVersion, cls } = await classAccountClass()
   // Random default, returned once over authenticated no-store response; never persisted plaintext.

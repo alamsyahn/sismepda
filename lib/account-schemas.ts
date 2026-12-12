@@ -13,6 +13,7 @@
  */
 
 import { z } from "zod"
+import { validPrivatePassword, PASSWORD_LENGTH_MESSAGE } from "./credential-policy"
 
 /**
  * Field yang tidak boleh pernah diterima dari payload milik pengguna sendiri.
@@ -65,7 +66,7 @@ export const ownProfileUpdateSchema = z
 export const passwordUpdateSchema = z
   .object({
     currentPassword: z.string().min(1).max(128),
-    newPassword: z.string().min(8).max(128),
+    newPassword: z.string().refine(validPrivatePassword, PASSWORD_LENGTH_MESSAGE),
   })
   .strict()
 
@@ -76,7 +77,7 @@ export const passwordUpdateSchema = z
  * diklasifikasikan sebagai perubahan kredensial lalu melewati invariant status.
  */
 export const accountAdminMutationSchema = z.union([
-  z.object({ password: z.string().min(8).max(128) }).strict(),
+  z.object({ password: z.string().refine(validPrivatePassword, PASSWORD_LENGTH_MESSAGE) }).strict(),
   z.object({ active: z.boolean() }).strict(),
 ])
 
