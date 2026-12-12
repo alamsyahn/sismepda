@@ -37,3 +37,23 @@ Read-only metadata postflight confirmed the migration, the guru class-account gr
 Verified predeploy dump: `/srv/backups/sismepda/predeploy/2026-12-10_01-12-19_099a726.dump`. Complete verified postrelease set: `/srv/backups/sismepda/sets/backup-2026-12-10T011629Z`, database 11.02 MB, media 11.03 MB / 57 files. Names use server UTC. Actual previous runtime image `sha256:a0bd74634b3bbbfd3bf41f641028590d311a68fe72dd71a0686d3aac30ffcea3` is retained as `sismepda:before-class-accounts-20261210-099a726`; protected host recovery snapshot is `/var/lib/sismepda/operator-class-accounts/20261210-099a726`. The recovery Caddy snippet passed validation and a separate localhost 503 probe with admin API disabled; that test process was stopped. Production quarantine has not been activated. The rollback floor above remains mandatory.
 
 Validation: backend default suite 1,934 passed / 28 skipped / zero failed (1,962 total), lint/typecheck/build passed; five relevant HTTP integration tests passed, including the native SIPINTAR-to-Next database bridge. Frontend 15 unit and 41 browser tests passed; six affected browser tests passed after the mobile guidance adjustment. Final production Chromium checks at 320/390/1440 confirmed unchanged logo, working public galleries/reader, anonymous class/password guards, visible guidance, no overflow and no JavaScript errors. Physical device keyboard/password-manager behavior is not proven by these automated tests.
+
+## Password policy release, 12 December 2026 WIB
+
+Backend commit `605ee266b3661db31c0e3682a646ed5f3095e582` runs as image
+`sha256:e7a374e31f0db456a527b6b396ea65bc24a7294b11929413f3eb0c46c5ceef64` on `smpn2`. The release applied the six-character rule
+and marked newly created staff credentials for replacement. Validation included
+unit tests, lint, typecheck, production builds and the real HTTP account
+lifecycle with a SIPINTAR browser session over fictional data. The npm audit
+reported 19 high and 23 moderate findings in the existing build dependency tree.
+
+The predeploy dump in `/srv/backups/sismepda/predeploy/password-605ee266b3661db31c0e3682a646ed5f3095e582.h8bawWmN` passed checksum and full archive
+validation. The previous app image is retained as
+`sismepda:before-password-605ee266b3661db31c0e3682a646ed5f3095e582` for an app-only rollback. Production HTTPS and session
+boundary probes passed during the three-minute observation. The database and
+WhatsApp worker retained their container IDs and restart counts. The migration
+inventory held at 69 applied migrations.
+
+SIPINTAR frontend `c116f3b9164855e3c55b6985581495973975c619` was published by atomically switching
+`/srv/apps/uks/current`. The retained previous frontend is
+`/srv/apps/uks/releases/sipintar-a4fb5eb8eac36c5bc4701967aa4d396cb5ddc71f`. Public routes and assets passed release verification.
