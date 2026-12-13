@@ -21,6 +21,7 @@ import { randomUUID } from "node:crypto"
  * diam-diam menciptakan pohon direktori baru di volume produksi.
  */
 export const MEDIA_CATEGORIES = [
+  "school",
   "users",
   "branding",
   "euks",
@@ -37,6 +38,7 @@ export type MediaCategory = (typeof MEDIA_CATEGORIES)[number]
  * memberi pemanggil kebebasan menyusun jalur sendiri.
  */
 export const MEDIA_SCOPES = {
+  "school/announcements": { category: "school", prefix: "school/announcements" },
   "kesiswaan/evidence": { category: "kesiswaan", prefix: "kesiswaan/evidence" },
   "users/avatar": { category: "users", prefix: "users/avatar" },
   "branding/app-logo": { category: "branding", prefix: "branding/app-logo" },

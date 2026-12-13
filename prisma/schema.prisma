@@ -182,6 +182,7 @@ model AdditionalDuty {
 }
 
 model SchoolClass {
+  announcementTargets AnnouncementTarget[]
   fitnessSessions FitnessSession[]
   id String @id @default(cuid())
   name String @unique
@@ -195,6 +196,7 @@ model SchoolClass {
 }
 
 model Student {
+  announcementStates AnnouncementStudentState[]
   guardianAccount StudentGuardianAccount?
   worshipAttendances WorshipAttendance[]
   scanCredentials StudentQrCredential[]
@@ -748,6 +750,74 @@ model AuditLog {
   @@index([entity, entityId, createdAt])
   @@index([targetUserId, createdAt])
   @@index([createdAt])
+}
+
+enum AnnouncementCategory {
+  school
+  osis
+  library
+}
+
+model Announcement {
+  id               String                  @id @default(cuid())
+  version          Int                     @default(1)
+  draftId          String?                 @unique
+  draft            AnnouncementRevision?   @relation("AnnouncementDraft", fields: [draftId], references: [id], onDelete: SetNull)
+  publishedId      String?                 @unique
+  published        AnnouncementRevision?   @relation("AnnouncementPublished", fields: [publishedId], references: [id], onDelete: SetNull)
+  publishedVersion Int                     @default(0)
+  publishedAt      DateTime?
+  deletedAt        DateTime?
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+  revisions        AnnouncementRevision[]  @relation("AnnouncementRevisions")
+  states           AnnouncementStudentState[]
+
+  @@index([deletedAt, updatedAt])
+  @@index([deletedAt, publishedAt])
+}
+
+model AnnouncementRevision {
+  id             String               @id @default(cuid())
+  announcementId String
+  announcement   Announcement         @relation("AnnouncementRevisions", fields: [announcementId], references: [id], onDelete: Cascade)
+  draftOf        Announcement?        @relation("AnnouncementDraft")
+  publishedOf    Announcement?        @relation("AnnouncementPublished")
+  title          String
+  body           String
+  category       AnnouncementCategory
+  important      Boolean              @default(false)
+  allClasses     Boolean
+  targets        AnnouncementTarget[]
+  attachmentKey  String?
+  attachmentName String?
+  attachmentSize Int?
+  createdAt      DateTime             @default(now())
+
+  @@index([announcementId])
+}
+
+model AnnouncementTarget {
+  revisionId String
+  classId    String
+  revision   AnnouncementRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  schoolClass SchoolClass          @relation(fields: [classId], references: [id], onDelete: Cascade)
+
+  @@id([revisionId, classId])
+  @@index([classId])
+}
+
+model AnnouncementStudentState {
+  announcementId String
+  studentId      String
+  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  student        Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  readVersion    Int          @default(0)
+  reaction       String?
+  revision       Int          @default(0)
+
+  @@id([announcementId, studentId])
+  @@index([studentId])
 }
 
 enum SarprasPriority {

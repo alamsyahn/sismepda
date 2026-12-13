@@ -69,6 +69,18 @@ function def(definition: PermissionDefinition): PermissionDefinition {
  * inventori otorisasi di docs/architecture/rbac.md.
  */
 export const PERMISSIONS: readonly PermissionDefinition[] = [
+  ...([
+    ["read", "Lihat pengumuman"], ["create", "Tambah pengumuman"], ["update", "Edit pengumuman"],
+    ["publish", "Terbitkan pengumuman"], ["delete", "Hapus pengumuman"],
+  ] as const).flatMap(([action, label]) => (["all", "assigned_classes"] as const).map(scope => def({
+    key: `announcements.${action}.${scope}`,
+    resource: "announcements",
+    action,
+    scope,
+    module: "school",
+    label: `${label} ${scope === "all" ? "di seluruh sekolah" : "di kelas binaan"}`,
+    sensitive: action === "publish" || action === "delete",
+  }))),
   def({ key: "scan.attendance.use", resource: "scan.attendance", action: "use", module: "attendance", label: "Scan kehadiran siswa", description: "Tetap memerlukan attendance.write sesuai scope kelas." }),
   def({ key: "scan.uks.use", resource: "scan.uks", action: "use", module: "euks", label: "Scan kunjungan UKS", dependsOn: ["euks.visits.create"] }),
   def({ key: "scan.history.read", resource: "scan.history", action: "read", module: "attendance", label: "Baca riwayat scan", description: "Tetap memerlukan izin baca absensi atau kunjungan UKS; scope kelas mengikuti izin baca." }),
