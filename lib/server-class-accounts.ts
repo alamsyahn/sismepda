@@ -13,13 +13,15 @@ import {
 } from "./rbac-access"
 import { ApiError } from "./api-errors"
 import { recordAuditLog } from "./audit-log"
+import { resolveScope } from "./rbac"
 import { lockSystemAdminPopulation } from "./rbac-invariants-db"
 import { birthPassword, validPrivatePassword, PASSWORD_LENGTH_MESSAGE } from "./credential-policy"
 
-const permission = "students.accounts.manage.assigned_classes"
 const resetPolicy = "student_birth_date"
+const rosterPageSize = 30
 type ClassAccountActor = { id: string; credentialVersion: number }
 const actorSelect = {
+  id: true,
   active: true,
   credentialVersion: true,
   passwordChangeRequired: true,
@@ -30,36 +32,44 @@ const actorSelect = {
     select: {
       role: {
         select: {
+          id: true,
           key: true,
+          name: true,
           permissions: { select: { permission: { select: { key: true } } } },
         },
       },
     },
   },
 } satisfies Prisma.UserSelect
-type ClassAccountTeacher = Prisma.UserGetPayload<{ select: typeof actorSelect }>
+type ClassAccountUser = Prisma.UserGetPayload<{ select: typeof actorSelect }>
 
-function requireClassAccountTeacher(current: ClassAccountTeacher | null, credentialVersion: number) {
+function requireClassAccountScope(current: ClassAccountUser | null, credentialVersion: number) {
   if (!current?.active || current.credentialVersion !== credentialVersion)
     throw new UnauthorizedError()
   if (current.passwordChangeRequired) throw new PasswordChangeRequiredError()
   if (
-    !current.isTeacher ||
     current.studentId ||
     current.guardianAccount ||
-    current.rbacRoles.some(({ role }) => ["siswa", "wali_murid"].includes(role.key)) ||
-    !current.rbacRoles.some(({ role }) =>
-      role.key === "system_admin" ||
-      role.permissions.some(({ permission: grant }) => grant.key === permission),
-    )
+    current.rbacRoles.some(({ role }) => ["siswa", "wali_murid"].includes(role.key))
   )
-    throw new ApiError(
-      403,
-      "Pengelolaan akun hanya untuk wali kelas yang berwenang.",
-    )
+    throw new ApiError(403, "Akun ini tidak memiliki izin untuk mengelola akun kelas.")
+
+  const scope = resolveScope({
+    userId: current.id,
+    isTeacher: current.isTeacher,
+    roles: current.rbacRoles.map(({ role }) => ({
+      id: role.id,
+      key: role.key,
+      name: role.name,
+      permissionKeys: role.permissions.map(({ permission }) => permission.key),
+    })),
+  }, "students.accounts", "manage")
+  if (!scope.allowed || (scope.scope === "assigned_classes" && !current.isTeacher))
+    throw new ApiError(403, "Akun ini tidak memiliki izin untuk mengelola akun kelas.")
+  return scope.scope === "all" ? "all" : "assigned_classes"
 }
 
-async function classAccountClass(delegatedActor?: ClassAccountActor) {
+async function classAccountAccess(delegatedActor?: ClassAccountActor) {
   const { id: actorId, credentialVersion: actorVersion } =
     delegatedActor ?? await requireCredentialUser()
   const readiness = await getRbacReadiness()
@@ -68,21 +78,18 @@ async function classAccountClass(delegatedActor?: ClassAccountActor) {
     where: { id: actorId },
     select: actorSelect,
   })
-  requireClassAccountTeacher(current, actorVersion)
-  const cls = await prisma.schoolClass.findUnique({
+  const scope = requireClassAccountScope(current, actorVersion)
+  if (scope === "all") return { actorId, actorVersion, scope, schoolClass: null }
+  const schoolClass = await prisma.schoolClass.findUnique({
     where: { homeroomUserId: actorId },
     select: { id: true, name: true },
   })
-  if (!cls) throw new ApiError(403, "Belum ada penugasan wali kelas aktif.")
-  return {
-    actorId,
-    actorVersion,
-    cls,
-  }
+  if (!schoolClass) throw new ApiError(403, "Belum ada penugasan wali kelas aktif.")
+  return { actorId, actorVersion, scope, schoolClass }
 }
 export async function canManageClassAccounts() {
   try {
-    await classAccountClass()
+    await classAccountAccess()
     return true
   } catch (error) {
     if (error instanceof ApiError && error.status === 403) return false
@@ -90,32 +97,56 @@ export async function canManageClassAccounts() {
   }
 }
 const accountSelect = {
-  id: true,
   nip: true,
   email: true,
   active: true,
   passwordChangeRequired: true,
   passwordChangedAt: true,
-  passwordResetAt: true,
   temporaryPasswordExpiresAt: true,
 } as const
-export async function readClassAccounts(actor?: ClassAccountActor) {
-  const { cls, actorId } = await classAccountClass(actor)
-  const rows = await prisma.student.findMany({
+const rosterFilter = z.strictObject({
+  classId: z.string().min(1).max(100).optional(),
+  query: z.string().trim().max(100).optional(),
+  page: z.number().int().min(1).max(1000).default(1),
+})
+
+export async function readClassAccounts(actor?: ClassAccountActor, criteria?: unknown) {
+  const { scope, schoolClass, actorId } = await classAccountAccess(actor)
+  if (scope === "assigned_classes" && criteria !== undefined)
+    throw new ApiError(403, "Pencarian lintas kelas memerlukan izin khusus.")
+
+  const parsed = rosterFilter.safeParse(criteria === undefined ? {} : criteria)
+  if (!parsed.success) throw new ApiError(400, "Filter akun kelas tidak valid.")
+  const { classId, query, page } = parsed.data
+  const term = query?.replace(/[\\%_]/g, "\\$&")
+  const rowsQuery = prisma.student.findMany({
     where: {
       active: true,
-      classId: cls.id,
-      schoolClass: { homeroomUserId: actorId },
+      ...(schoolClass ? { classId: schoolClass.id, schoolClass: { homeroomUserId: actorId } } : {}),
+      ...(classId ? { classId } : {}),
+      ...(term ? { OR: [
+        { name: { contains: term, mode: "insensitive" } },
+        { nis: { contains: term, mode: "insensitive" } },
+      ] } : {}),
     },
+    ...(scope === "all" ? { skip: (page - 1) * rosterPageSize, take: rosterPageSize + 1 } : {}),
     orderBy: [{ name: "asc" }, { id: "asc" }],
     select: {
       id: true,
       name: true,
       nis: true,
+      schoolClass: { select: { id: true, name: true } },
       account: { select: accountSelect },
       guardianAccount: { select: { user: { select: accountSelect } } },
     },
   })
+  const [rows, classes] = await Promise.all([
+    rowsQuery,
+    scope === "all" ? prisma.schoolClass.findMany({
+      orderBy: [{ grade: "asc" }, { name: "asc" }],
+      select: { id: true, name: true },
+    }) : [],
+  ])
   const describe = (
     row: (typeof rows)[number]["account"],
     login: string | null,
@@ -133,12 +164,16 @@ export async function readClassAccounts(actor?: ClassAccountActor) {
         }
       : null
   return {
-    schoolClass: cls,
+    scope,
+    schoolClass,
+    classes,
+    pagination: scope === "all" ? { page, hasNext: rows.length > rosterPageSize } : null,
     resetPolicy,
-    students: rows.map((row) => ({
+    students: (scope === "all" ? rows.slice(0, rosterPageSize) : rows).map((row) => ({
       id: row.id,
       name: row.name,
       nis: row.nis,
+      schoolClass: row.schoolClass,
       student: describe(row.account, row.nis),
       guardian: describe(
         row.guardianAccount?.user ?? null,
@@ -175,7 +210,7 @@ export async function mutateClassAccount(input: unknown, actor?: ClassAccountAct
       400,
       PASSWORD_LENGTH_MESSAGE,
     )
-  const { actorId, actorVersion, cls } = await classAccountClass(actor)
+  const { actorId, actorVersion } = await classAccountAccess(actor)
   const initial = body.action === "create"
     ? await makeInitialCredential(body.password)
     : null
@@ -183,6 +218,8 @@ export async function mutateClassAccount(input: unknown, actor?: ClassAccountAct
     const result = await prisma.$transaction(
       async (tx) => {
         await lockSystemAdminPopulation(tx)
+        const current = await tx.user.findUnique({ where: { id: actorId }, select: actorSelect })
+        const scope = requireClassAccountScope(current, actorVersion)
         // Lock assignment and pupil together; reassignment/transfer cannot race reset.
         const schema = databaseSchema(process.env.DATABASE_URL!).replaceAll(
           '"',
@@ -190,21 +227,18 @@ export async function mutateClassAccount(input: unknown, actor?: ClassAccountAct
         )
         const locked = await tx.$queryRaw<
           Array<{ id: string }>
-        >`SELECT s."id" FROM ${Prisma.raw(`"${schema}"."Student"`)} s JOIN ${Prisma.raw(`"${schema}"."SchoolClass"`)} c ON c."id"=s."classId" WHERE s."id"=${body.studentId} AND s."active"=true AND c."id"=${cls.id} AND c."homeroomUserId"=${actorId} FOR UPDATE OF s,c`
+        >`SELECT s."id" FROM ${Prisma.raw(`"${schema}"."Student"`)} s JOIN ${Prisma.raw(`"${schema}"."SchoolClass"`)} c ON c."id"=s."classId"
+          WHERE s."id"=${body.studentId} AND s."active"=true AND (${scope === "all"} OR c."homeroomUserId"=${actorId})
+          FOR UPDATE OF s,c`
         if (locked.length !== 1)
           throw new ApiError(404, "Siswa di kelas binaan tidak ditemukan.")
-        // Fresh RBAC under the authority lock (same lock as role mutations).
-        const current = await tx.user.findUnique({
-          where: { id: actorId },
-          select: actorSelect,
-        })
-        requireClassAccountTeacher(current, actorVersion)
         const child = await tx.student.findUniqueOrThrow({
           where: { id: body.studentId },
           select: {
             id: true,
             name: true,
             nis: true,
+            classId: true,
             birthDate: true,
             account: { select: { id: true } },
             guardianAccount: { select: { userId: true } },
@@ -347,7 +381,7 @@ export async function mutateClassAccount(input: unknown, actor?: ClassAccountAct
           )
             throw new ApiError(
               403,
-              "Akun ini perlu ditangani administrator; wali kelas tidak dapat meresetnya.",
+              "Akun ini perlu ditangani melalui Pengaturan Pengguna oleh administrator.",
             )
           if (body.kind === "guardian") {
             if (!target.nip && !target.email)
@@ -386,12 +420,13 @@ export async function mutateClassAccount(input: unknown, actor?: ClassAccountAct
             targetUserId: userId!,
             summary:
               body.action === "create"
-                ? "Wali kelas membuat akun dengan password sementara."
-                : "Wali kelas mereset password ke tanggal lahir siswa dan mengakhiri sesi lama.",
+                ? "Petugas membuat akun dengan password sementara."
+                : "Petugas mereset password ke tanggal lahir siswa dan mengakhiri sesi lama.",
             after: {
               studentId: child.id,
               kind: body.kind,
-              classId: cls.id,
+              classId: child.classId,
+              scope,
               expiresAt: initial?.expiresAt.toISOString() ?? null,
             },
           },

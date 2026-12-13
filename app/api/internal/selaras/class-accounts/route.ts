@@ -17,7 +17,10 @@ const envelope = z.strictObject({
   actor: z.strictObject(identity),
   expiresAt: z.number().int(),
   request: z.discriminatedUnion("operation", [
-    z.strictObject({ operation: z.literal("roster") }),
+    z.strictObject({
+      operation: z.literal("roster"),
+      criteria: z.record(z.string(), z.unknown()).optional(),
+    }),
     z.strictObject({ operation: z.literal("mutate"), command: z.record(z.string(), z.unknown()) }),
   ]),
 })
@@ -40,7 +43,7 @@ export async function POST(request: Request) {
       throw new ApiError(401, "Identitas layanan tidak valid.")
     const { actor, request: operation } = parsed.data
     const data = operation.operation === "roster"
-      ? await readClassAccounts(actor)
+      ? await readClassAccounts(actor, operation.criteria)
       : await mutateClassAccount(operation.command, actor)
     return Response.json(data, { headers })
   } catch (error) {

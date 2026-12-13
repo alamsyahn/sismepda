@@ -12,7 +12,7 @@ import { databaseSchema } from "../lib/database-config"
 import { LEGACY_BACKFILL_KEY } from "../lib/rbac-legacy"
 
 test(
-  "class account HTTP: homeroom scope, signed SELARAS requests, birth-date resets, provisioning and session revocation",
+  "class account HTTP: homeroom and school-wide RBAC, signed SELARAS requests, birth-date resets and revocation",
   { skip: process.env.SISMEPDA_DB_ROLE !== "local", timeout: 210000 },
   async () => {
     const url = new URL(process.env.DATABASE_URL!)
@@ -59,7 +59,8 @@ test(
         })
       const guru = await role("guru"),
         siswa = await role("siswa"),
-        admin = await role("system_admin")
+        admin = await role("system_admin"),
+        operatorRole = await role("petugas_akun_kelas_fiktif")
       await role("wali_murid")
       const permission = await db.permission.findUniqueOrThrow({
         where: { key: "students.accounts.manage.assigned_classes" },
@@ -71,6 +72,11 @@ test(
         create: { roleId: guru.id, permissionId: permission.id },
         update: {},
       })
+      const allPermission = await db.permission.findUniqueOrThrow({
+        where: { key: "students.accounts.manage.all" },
+      })
+      assert.equal(await db.rolePermission.count({ where: { permissionId: allPermission.id } }), 0)
+      await db.rolePermission.create({ data: { roleId: operatorRole.id, permissionId: allPermission.id } })
       const cookie = async (id: string, version = 0) =>
         "authjs.session-token=" +
         (await encode({
@@ -92,6 +98,14 @@ test(
       const ta = await teacher("Wali kelas A fiktif"),
         tb = await teacher("Wali kelas B fiktif"),
         none = await teacher("Guru tanpa kelas fiktif")
+      const staff = (name: string, roleId: string) => db.user.create({
+        data: {
+          name, email: randomUUID() + "@example.invalid", passwordHash: "fixture-cookie-only",
+          isTeacher: false, rbacRoles: { create: { roleId } },
+        },
+      })
+      const schoolAdmin = await staff("Admin sistem fiktif", admin.id)
+      const operator = await staff("Petugas akun kelas fiktif", operatorRole.id)
       const ca = await db.schoolClass.create({
           data: { name: "Kelas A fiktif", grade: "VII", homeroomUserId: ta.id },
         }),
@@ -111,7 +125,7 @@ test(
           },
         }),
         b = await db.student.create({
-          data: { name: "Anak B fiktif", nis: "FB2002", classId: cb.id },
+          data: { name: "Anak B fiktif", nis: "FB2002", classId: cb.id, birthDate: new Date("2014-02-10") },
         })
       const aUser = await db.user.create({
         data: {
@@ -124,7 +138,9 @@ test(
       const aCookie = await cookie(aUser.id),
         taCookie = await cookie(ta.id),
         tbCookie = await cookie(tb.id),
-        noneCookie = await cookie(none.id)
+        noneCookie = await cookie(none.id),
+        adminCookie = await cookie(schoolAdmin.id),
+        operatorCookie = await cookie(operator.id)
       server = spawn(
         process.execPath,
         ["node_modules/next/dist/bin/next", "start", "--port", "3054"],
@@ -247,7 +263,9 @@ test(
       )
       const roster = await call(taCookie, 200)
       const resetPolicy = "student_birth_date"
+      const searchPath = "/api/e-uks/portal/class-accounts/search"
       assert.equal(roster.resetPolicy, resetPolicy)
+      assert.equal(roster.scope, "assigned_classes")
       const resetStudent = { studentId: a.id, kind: "student", action: "reset", resetPolicy }
       const read = { operation: "roster" }
       assert.deepEqual(await delegated(200, read), roster)
@@ -257,6 +275,44 @@ test(
       await delegated(401, read, { version: 1 })
       await delegated(403, read, { id: none.id })
       await delegated(403, read, { id: aUser.id })
+      await call(taCookie, 403, searchPath, { classId: cb.id })
+      await call(taCookie, 403, searchPath, {})
+      await delegated(403, { ...read, criteria: { classId: cb.id } })
+      await call(aCookie, 403, searchPath, { query: a.name })
+      await call(adminCookie, 403, searchPath, { query: "fiktif" }, "https://foreign.invalid")
+      await call(adminCookie, 400, searchPath, { userId: aUser.id, page: 1 })
+      assert.equal((await call(adminCookie, 200, "/api/e-uks/portal/me")).capabilities.classAccounts, true)
+      assert.equal((await call(operatorCookie, 200, "/api/e-uks/portal/me")).capabilities.classAccounts, true)
+      const allRoster = await call(adminCookie, 200)
+      assert.equal(allRoster.scope, "all")
+      assert.equal(allRoster.schoolClass, null)
+      assert.deepEqual(allRoster.students.map((row: { schoolClass: { id: string } }) => row.schoolClass.id), [ca.id, cb.id])
+      assert.deepEqual(allRoster.classes.filter((row: { id: string }) => [ca.id, cb.id].includes(row.id)), [
+        { id: ca.id, name: ca.name },
+        { id: cb.id, name: cb.name },
+      ])
+      const nisCriteria = { query: "b200", page: 1 }
+      const found = await call(operatorCookie, 200, searchPath, nisCriteria)
+      assert.deepEqual(found.students.map((row: { id: string }) => row.id), [b.id])
+      assert.deepEqual(await delegated(200, { ...read, criteria: nisCriteria }, { id: operator.id }), found)
+      const byName = await call(adminCookie, 200, searchPath, { query: "NaK", classId: ca.id })
+      assert.deepEqual(byName.students.map((row: { id: string }) => row.id), [a.id])
+      assert.equal((await call(adminCookie, 200, searchPath, { query: "%" })).students.length, 0)
+      assert.ok(!JSON.stringify(allRoster).includes("birthDate"))
+      await db.student.createMany({
+        data: Array.from({ length: 31 }, (_, index) => ({
+          name: `Paginasi Fiktif ${String(index).padStart(2, "0")}`,
+          nis: `PAGE${index}`,
+          classId: cb.id,
+        })),
+      })
+      const firstPage = await call(adminCookie, 200, searchPath, { query: "Paginasi" })
+      const secondPage = await call(adminCookie, 200, searchPath, { query: "Paginasi", page: 2 })
+      assert.deepEqual(firstPage.pagination, { page: 1, hasNext: true })
+      assert.deepEqual(secondPage.pagination, { page: 2, hasNext: false })
+      assert.equal(firstPage.students.length, 30)
+      assert.equal(secondPage.students.length, 1)
+      assert.ok(firstPage.students.every((row: { id: string }) => row.id !== secondPage.students[0].id))
       await delegated(404, {
         operation: "mutate",
         command: { ...resetStudent, studentId: b.id },
@@ -394,7 +450,7 @@ test(
       const resetGuardian = await delegated(200, {
         operation: "mutate",
         command: { ...resetStudent, kind: "guardian" },
-      })
+      }, { id: operator.id })
       assert.deepEqual(resetGuardian, { saved: true, login: created.login, temporaryPassword: null, expiresAt: null })
       await call(guardianSession, 401, "/api/e-uks/portal/me")
       await call(privateStudent, 200, "/api/e-uks/portal/me")
@@ -435,6 +491,7 @@ test(
       // No reset of privileged mixed-role targets, even when linked to this child.
       await db.userRole.create({ data: { userId: aUser.id, roleId: admin.id } })
       await call(taCookie, 403, undefined, resetStudent)
+      await call(adminCookie, 403, undefined, resetStudent)
       await db.userRole.delete({
         where: { userId_roleId: { userId: aUser.id, roleId: admin.id } },
       })
@@ -447,6 +504,17 @@ test(
       })
       await call(tbCookie, 403)
       await delegated(403, read, { id: tb.id })
+      await db.rolePermission.delete({
+        where: { roleId_permissionId: { roleId: operatorRole.id, permissionId: allPermission.id } },
+      })
+      await call(operatorCookie, 403, searchPath, { query: "FA1001" })
+      await delegated(403, { operation: "mutate", command: resetStudent }, { id: operator.id })
+      const schoolReset = await call(adminCookie, 200, undefined, resetStudent)
+      assert.equal(schoolReset.expiresAt, null)
+      assert.equal(schoolReset.temporaryPassword, null)
+      const schoolResetUser = await db.user.findUniqueOrThrow({ where: { id: aUser.id } })
+      assert.equal(schoolResetUser.temporaryPasswordExpiresAt, null)
+      assert.equal(schoolResetUser.passwordChangeRequired, true)
       const logs = await db.auditLog.findMany({
         where: { entity: "UserAuthority" },
         select: { before: true, after: true, summary: true },
@@ -473,8 +541,11 @@ test(
             input: JSON.stringify({
               base,
               teacher: tbCookie,
+              administrator: adminCookie,
+              schoolClass: cb.name,
               studentId: b.id,
               login: b.nis,
+              resetPassword: "100214",
             }),
           },
         )
