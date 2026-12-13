@@ -1,7 +1,7 @@
 import "dotenv/config"
 import { test } from "node:test"
 import { strict as assert } from "node:assert"
-import { randomUUID } from "node:crypto"
+import { createHmac, randomBytes, randomUUID } from "node:crypto"
 import { spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
 import { PrismaPg } from "@prisma/adapter-pg"
@@ -12,7 +12,7 @@ import { databaseSchema } from "../lib/database-config"
 import { LEGACY_BACKFILL_KEY } from "../lib/rbac-legacy"
 
 test(
-  "class account HTTP: current homeroom scope, guardian provisioning, temporary credentials, forced change and session revocation",
+  "class account HTTP: homeroom scope, signed SELARAS requests, birth-date resets, provisioning and session revocation",
   { skip: process.env.SISMEPDA_DB_ROLE !== "local", timeout: 210000 },
   async () => {
     const url = new URL(process.env.DATABASE_URL!)
@@ -34,6 +34,7 @@ test(
     const base = "http://localhost:3054",
       portal = "https://sipintar.smpn2blitar.sch.id",
       secret = randomUUID() + randomUUID()
+    const bridgeKey = randomBytes(32).toString("hex")
     let server: ReturnType<typeof spawn> | undefined
     const initial = "Fixture initial password 902!"
     try {
@@ -136,6 +137,7 @@ test(
             AUTH_SECRET: secret,
             AUTH_URL: base,
             AUTH_TRUST_HOST: "true",
+            SELARAS_CLASS_ACCOUNTS_KEY: bridgeKey,
           },
         },
       )
@@ -208,6 +210,33 @@ test(
         if (success) assert.ok(session, "login returns a session")
         return session?.split(";")[0] ?? ""
       }
+      const delegated = async (
+        expected: number,
+        operation: unknown,
+        options: {
+          id?: string; version?: number; expiresAt?: number; tamper?: boolean; origin?: string
+        } = {},
+      ) => {
+        const body = JSON.stringify({
+          actor: { id: options.id ?? ta.id, credentialVersion: options.version ?? 0 },
+          expiresAt: options.expiresAt ?? Date.now() + 20_000,
+          request: operation,
+        })
+        const signature = createHmac("sha256", Buffer.from(bridgeKey, "hex"))
+          .update("selaras/class-accounts/v1\n").update(body).digest("hex")
+        const response = await fetch(base + "/api/internal/selaras/class-accounts", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Selaras-Class-Accounts ${signature}`,
+            ...(options.origin ? { Origin: options.origin } : {}),
+          },
+          body: options.tamper ? body + " " : body,
+        })
+        assert.equal(response.status, expected, "signed request status")
+        assert.equal(response.headers.get("Cache-Control"), "private, no-store")
+        return response.json()
+      }
       await call("", 401)
       await call(noneCookie, 403)
       await call(aCookie, 403)
@@ -217,6 +246,21 @@ test(
         "/api/e-uks/portal/class-accounts?classId=" + cb.id,
       )
       const roster = await call(taCookie, 200)
+      const resetPolicy = "student_birth_date"
+      assert.equal(roster.resetPolicy, resetPolicy)
+      const resetStudent = { studentId: a.id, kind: "student", action: "reset", resetPolicy }
+      const read = { operation: "roster" }
+      assert.deepEqual(await delegated(200, read), roster)
+      await delegated(401, read, { tamper: true })
+      await delegated(401, read, { expiresAt: Date.now() - 1 })
+      await delegated(401, read, { origin: portal })
+      await delegated(401, read, { version: 1 })
+      await delegated(403, read, { id: none.id })
+      await delegated(403, read, { id: aUser.id })
+      await delegated(404, {
+        operation: "mutate",
+        command: { ...resetStudent, studentId: b.id },
+      })
       assert.deepEqual(
         roster.students.map((s: { id: string }) => s.id),
         [a.id],
@@ -228,23 +272,20 @@ test(
         kind: "student",
         action: "create",
       })
-      await call(tbCookie, 404, undefined, {
-        studentId: a.id,
-        kind: "student",
-        action: "reset",
-      })
+      await call(tbCookie, 404, undefined, resetStudent)
       await call(taCookie, 400, undefined, {
-        studentId: a.id,
-        kind: "student",
-        action: "reset",
+        ...resetStudent,
         userId: tb.id,
       })
       await call(taCookie, 400, undefined, {
-        studentId: a.id,
-        kind: "student",
-        action: "reset",
+        ...resetStudent,
         password: "05061",
       })
+      const staleClient = await call(taCookie, 409, undefined, {
+        studentId: a.id, kind: "student", action: "reset",
+      })
+      assert.match(staleClient.error, /Muat ulang/)
+      await call(aCookie, 200, "/api/e-uks/portal/me")
       await call(
         taCookie,
         403,
@@ -259,6 +300,7 @@ test(
       })
       assert.equal(created.login, "wali-" + a.nis)
       assert.ok(created.temporaryPassword.length >= 15)
+      assert.ok(new Date(created.expiresAt) > new Date())
       const link = await db.studentGuardianAccount.findUniqueOrThrow({
         where: { studentId: a.id },
       })
@@ -330,41 +372,45 @@ test(
         403,
         "/api/e-uks/portal/counseling/chat?view=threads",
       )
-      const reset = await call(taCookie, 200, undefined, {
-        studentId: a.id,
-        kind: "student",
-        action: "reset",
-        password: "050613",
-      })
-      assert.equal(reset.temporaryPassword, "050613")
+      await db.student.update({ where: { id: a.id }, data: { birthDate: null } })
+      const missingDate = await call(taCookie, 409, undefined, resetStudent)
+      assert.match(missingDate.error, /Tanggal lahir/)
+      await call(aCookie, 200, "/api/e-uks/portal/me")
+      await db.student.update({ where: { id: a.id }, data: { birthDate: a.birthDate } })
+      const dob = "050613"
+      const reset = await call(taCookie, 200, undefined, resetStudent)
+      assert.deepEqual(reset, { saved: true, login: a.nis, temporaryPassword: null, expiresAt: null })
       await call(aCookie, 401, "/api/e-uks/portal/me")
       await login(a.nis!, initial, false)
-      const tempStudent = await login(a.nis!, reset.temporaryPassword)
+      const tempStudent = await login(a.nis!, dob)
       await call(tempStudent, 428, "/api/e-uks/portal/student?section=card")
       await call(tempStudent, 200, "/api/e-uks/portal/password", {
-        currentPassword: reset.temporaryPassword,
+        currentPassword: dob,
         newPassword: "FA1001",
       })
       const privateStudent = await login(a.nis!, "FA1001")
       await call(privateStudent, 200, "/api/e-uks/portal/self?section=profile")
       // Resetting guardian leaves the child's credentials/session intact.
-      const resetGuardian = await call(taCookie, 200, undefined, {
-        studentId: a.id,
-        kind: "guardian",
-        action: "reset",
+      const resetGuardian = await delegated(200, {
+        operation: "mutate",
+        command: { ...resetStudent, kind: "guardian" },
       })
+      assert.deepEqual(resetGuardian, { saved: true, login: created.login, temporaryPassword: null, expiresAt: null })
       await call(guardianSession, 401, "/api/e-uks/portal/me")
       await call(privateStudent, 200, "/api/e-uks/portal/me")
-      const expired = await login(
-        created.login,
-        resetGuardian.temporaryPassword,
-      )
+      const guardian = await db.user.update({
+        where: { id: link.userId },
+        data: { passwordResetAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000) },
+      })
+      assert.equal(guardian.temporaryPasswordExpiresAt, null)
+      const expired = await login(created.login, dob)
+      await call(expired, 428, "/api/e-uks/portal/guardian?section=visits")
       await db.user.update({
         where: { id: link.userId },
         data: { temporaryPasswordExpiresAt: new Date(Date.now() - 1000) },
       })
       await call(expired, 401, "/api/e-uks/portal/me")
-      await login(created.login, resetGuardian.temporaryPassword, false)
+      await login(created.login, dob, false)
       // Existing DOB defaults are restricted even with an already issued cookie.
       await db.user.update({
         where: { id: aUser.id },
@@ -388,26 +434,19 @@ test(
       )
       // No reset of privileged mixed-role targets, even when linked to this child.
       await db.userRole.create({ data: { userId: aUser.id, roleId: admin.id } })
-      await call(taCookie, 403, undefined, {
-        studentId: a.id,
-        kind: "student",
-        action: "reset",
-      })
+      await call(taCookie, 403, undefined, resetStudent)
       await db.userRole.delete({
         where: { userId_roleId: { userId: aUser.id, roleId: admin.id } },
       })
       // Moving a child immediately revokes the previous homeroom's authority.
       await db.student.update({ where: { id: a.id }, data: { classId: cb.id } })
-      await call(taCookie, 404, undefined, {
-        studentId: a.id,
-        kind: "student",
-        action: "reset",
-      })
+      await call(taCookie, 404, undefined, resetStudent)
       assert.equal((await call(taCookie, 200)).students.length, 0)
       await db.userRole.delete({
         where: { userId_roleId: { userId: tb.id, roleId: guru.id } },
       })
       await call(tbCookie, 403)
+      await delegated(403, read, { id: tb.id })
       const logs = await db.auditLog.findMany({
         where: { entity: "UserAuthority" },
         select: { before: true, after: true, summary: true },
@@ -415,8 +454,7 @@ test(
       const audit = JSON.stringify(logs)
       for (const sensitive of [
         created.temporaryPassword,
-        reset.temporaryPassword,
-        resetGuardian.temporaryPassword,
+        dob,
         "passwordHash",
       ])
         assert.ok(!audit.includes(sensitive))

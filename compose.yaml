@@ -22,6 +22,7 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL}
       AUTH_SECRET: ${AUTH_SECRET}
+      SELARAS_CLASS_ACCOUNTS_KEY: ${SELARAS_CLASS_ACCOUNTS_KEY:-}
       AUTH_TRUST_HOST: "true"
       AUTH_URL: https://${DOMAIN}
       NEXTAUTH_URL: https://${DOMAIN}

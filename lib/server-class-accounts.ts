@@ -4,32 +4,79 @@ import { z } from "zod"
 import { Prisma } from "@/app/generated/prisma/client"
 import { databaseSchema } from "./database-config"
 import { prisma } from "./prisma"
-import { getAuthorizationContext, requireCredentialUser } from "./rbac-access"
+import {
+  getRbacReadiness,
+  PasswordChangeRequiredError,
+  RbacNotReadyError,
+  requireCredentialUser,
+  UnauthorizedError,
+} from "./rbac-access"
 import { ApiError } from "./api-errors"
 import { recordAuditLog } from "./audit-log"
 import { lockSystemAdminPopulation } from "./rbac-invariants-db"
-import { validPrivatePassword, PASSWORD_LENGTH_MESSAGE } from "./credential-policy"
+import { birthPassword, validPrivatePassword, PASSWORD_LENGTH_MESSAGE } from "./credential-policy"
 
 const permission = "students.accounts.manage.assigned_classes"
-export async function classAccountClass() {
-  const context = await getAuthorizationContext()
+const resetPolicy = "student_birth_date"
+type ClassAccountActor = { id: string; credentialVersion: number }
+const actorSelect = {
+  active: true,
+  credentialVersion: true,
+  passwordChangeRequired: true,
+  isTeacher: true,
+  studentId: true,
+  guardianAccount: { select: { userId: true } },
+  rbacRoles: {
+    select: {
+      role: {
+        select: {
+          key: true,
+          permissions: { select: { permission: { select: { key: true } } } },
+        },
+      },
+    },
+  },
+} satisfies Prisma.UserSelect
+type ClassAccountTeacher = Prisma.UserGetPayload<{ select: typeof actorSelect }>
+
+function requireClassAccountTeacher(current: ClassAccountTeacher | null, credentialVersion: number) {
+  if (!current?.active || current.credentialVersion !== credentialVersion)
+    throw new UnauthorizedError()
+  if (current.passwordChangeRequired) throw new PasswordChangeRequiredError()
   if (
-    !context.user.isTeacher ||
-    context.roles.some((r) => ["siswa", "wali_murid"].includes(r.key)) ||
-    !context.grants.has(permission)
+    !current.isTeacher ||
+    current.studentId ||
+    current.guardianAccount ||
+    current.rbacRoles.some(({ role }) => ["siswa", "wali_murid"].includes(role.key)) ||
+    !current.rbacRoles.some(({ role }) =>
+      role.key === "system_admin" ||
+      role.permissions.some(({ permission: grant }) => grant.key === permission),
+    )
   )
     throw new ApiError(
       403,
       "Pengelolaan akun hanya untuk wali kelas yang berwenang.",
     )
+}
+
+async function classAccountClass(delegatedActor?: ClassAccountActor) {
+  const { id: actorId, credentialVersion: actorVersion } =
+    delegatedActor ?? await requireCredentialUser()
+  const readiness = await getRbacReadiness()
+  if (readiness.state !== "ready") throw new RbacNotReadyError(readiness)
+  const current = await prisma.user.findUnique({
+    where: { id: actorId },
+    select: actorSelect,
+  })
+  requireClassAccountTeacher(current, actorVersion)
   const cls = await prisma.schoolClass.findUnique({
-    where: { homeroomUserId: context.user.id },
+    where: { homeroomUserId: actorId },
     select: { id: true, name: true },
   })
   if (!cls) throw new ApiError(403, "Belum ada penugasan wali kelas aktif.")
   return {
-    actorId: context.user.id,
-    actorVersion: (await requireCredentialUser()).credentialVersion,
+    actorId,
+    actorVersion,
     cls,
   }
 }
@@ -52,8 +99,8 @@ const accountSelect = {
   passwordResetAt: true,
   temporaryPasswordExpiresAt: true,
 } as const
-export async function readClassAccounts() {
-  const { cls, actorId } = await classAccountClass()
+export async function readClassAccounts(actor?: ClassAccountActor) {
+  const { cls, actorId } = await classAccountClass(actor)
   const rows = await prisma.student.findMany({
     where: {
       active: true,
@@ -87,6 +134,7 @@ export async function readClassAccounts() {
       : null
   return {
     schoolClass: cls,
+    resetPolicy,
     students: rows.map((row) => ({
       id: row.id,
       name: row.name,
@@ -101,30 +149,36 @@ export async function readClassAccounts() {
     })),
   }
 }
-const mutation = z
-  .object({
-    studentId: z.string().min(1).max(100),
-    kind: z.enum(["student", "guardian"]),
-    action: z.enum(["create", "reset"]),
+const targetAccount = {
+  studentId: z.string().min(1).max(100),
+  kind: z.enum(["student", "guardian"]),
+}
+const mutation = z.discriminatedUnion("action", [
+  z.strictObject({
+    ...targetAccount,
+    action: z.literal("create"),
     password: z.string().max(128).optional(),
-  })
-  .strict()
+  }),
+  z.strictObject({ ...targetAccount, action: z.literal("reset"), resetPolicy: z.literal(resetPolicy) }),
+])
 
-export async function mutateClassAccount(input: unknown) {
+export async function mutateClassAccount(input: unknown, actor?: ClassAccountActor) {
   const parsed = mutation.safeParse(input)
-  if (!parsed.success) throw new ApiError(400, "Permintaan akun tidak valid.")
+  if (!parsed.success) {
+    if (input && typeof input === "object" && "action" in input && input.action === "reset" && !("resetPolicy" in input))
+      throw new ApiError(409, "Muat ulang aplikasi untuk memakai aturan reset terbaru.")
+    throw new ApiError(400, "Permintaan akun tidak valid.")
+  }
   const body = parsed.data
-  if (body.password !== undefined && !validPrivatePassword(body.password))
+  if (body.action === "create" && body.password !== undefined && !validPrivatePassword(body.password))
     throw new ApiError(
       400,
       PASSWORD_LENGTH_MESSAGE,
     )
-  const { actorId, actorVersion, cls } = await classAccountClass()
-  // Random default, returned once over authenticated no-store response; never persisted plaintext.
-  const temporaryPassword =
-    body.password ?? randomBytes(18).toString("base64url")
-  const passwordHash = await hash(temporaryPassword, 12)
-  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000)
+  const { actorId, actorVersion, cls } = await classAccountClass(actor)
+  const initial = body.action === "create"
+    ? await makeInitialCredential(body.password)
+    : null
   try {
     const result = await prisma.$transaction(
       async (tx) => {
@@ -140,48 +194,18 @@ export async function mutateClassAccount(input: unknown) {
         if (locked.length !== 1)
           throw new ApiError(404, "Siswa di kelas binaan tidak ditemukan.")
         // Fresh RBAC under the authority lock (same lock as role mutations).
-        const current = await tx.user.findUniqueOrThrow({
+        const current = await tx.user.findUnique({
           where: { id: actorId },
-          select: {
-            active: true,
-            credentialVersion: true,
-            passwordChangeRequired: true,
-            isTeacher: true,
-            rbacRoles: {
-              select: {
-                role: {
-                  select: {
-                    key: true,
-                    permissions: {
-                      select: { permission: { select: { key: true } } },
-                    },
-                  },
-                },
-              },
-            },
-          },
+          select: actorSelect,
         })
-        if (
-          !current.active ||
-          current.credentialVersion !== actorVersion ||
-          current.passwordChangeRequired ||
-          !current.isTeacher ||
-          current.rbacRoles.some((r) =>
-            ["siswa", "wali_murid"].includes(r.role.key),
-          ) ||
-          !current.rbacRoles.some(
-            (r) =>
-              r.role.key === "system_admin" ||
-              r.role.permissions.some((p) => p.permission.key === permission),
-          )
-        )
-          throw new ApiError(403, "Kewenangan wali kelas telah berubah.")
+        requireClassAccountTeacher(current, actorVersion)
         const child = await tx.student.findUniqueOrThrow({
           where: { id: body.studentId },
           select: {
             id: true,
             name: true,
             nis: true,
+            birthDate: true,
             account: { select: { id: true } },
             guardianAccount: { select: { userId: true } },
           },
@@ -197,7 +221,7 @@ export async function mutateClassAccount(input: unknown) {
             ? child.account?.id
             : child.guardianAccount?.userId
         let login = body.kind === "student" ? child.nis : `wali-${child.nis}`
-        if (body.action === "create") {
+        if (initial) {
           if (userId)
             throw new ApiError(
               409,
@@ -258,9 +282,9 @@ export async function mutateClassAccount(input: unknown) {
                 body.kind === "student"
                   ? child.name
                   : `Wali dari ${child.name}`,
-              passwordHash,
+              passwordHash: initial.passwordHash,
               passwordChangeRequired: true,
-              temporaryPasswordExpiresAt: expiresAt,
+              temporaryPasswordExpiresAt: initial.expiresAt,
               passwordResetAt: new Date(),
               isTeacher: false,
               workbookSupervised: false,
@@ -333,12 +357,18 @@ export async function mutateClassAccount(input: unknown) {
               )
             login = target.nip ?? target.email!
           }
+          const defaultPassword = birthPassword(child.birthDate)
+          if (defaultPassword === null)
+            throw new ApiError(
+              409,
+              "Tanggal lahir siswa belum tercatat. Hubungi pengelola data induk untuk melengkapinya.",
+            )
           await tx.user.update({
             where: { id: userId },
             data: {
-              passwordHash,
+              passwordHash: await hash(defaultPassword, 12),
               passwordChangeRequired: true,
-              temporaryPasswordExpiresAt: expiresAt,
+              temporaryPasswordExpiresAt: null,
               passwordResetAt: new Date(),
               credentialVersion: { increment: 1 },
             },
@@ -357,12 +387,12 @@ export async function mutateClassAccount(input: unknown) {
             summary:
               body.action === "create"
                 ? "Wali kelas membuat akun dengan password sementara."
-                : "Wali kelas mereset password sementara dan mengakhiri sesi lama.",
+                : "Wali kelas mereset password ke tanggal lahir siswa dan mengakhiri sesi lama.",
             after: {
               studentId: child.id,
               kind: body.kind,
               classId: cls.id,
-              expiresAt: expiresAt.toISOString(),
+              expiresAt: initial?.expiresAt.toISOString() ?? null,
             },
           },
           tx,
@@ -370,8 +400,8 @@ export async function mutateClassAccount(input: unknown) {
         return {
           saved: true as const,
           login,
-          temporaryPassword,
-          expiresAt: expiresAt.toISOString(),
+          temporaryPassword: initial?.password ?? null,
+          expiresAt: initial?.expiresAt.toISOString() ?? null,
         }
       },
       { isolationLevel: "Serializable", timeout: 20000 },
@@ -392,7 +422,16 @@ export async function mutateClassAccount(input: unknown) {
   }
 }
 
-export async function smallCredentialBody(request: Request) {
+async function makeInitialCredential(customPassword?: string) {
+  const password = customPassword ?? randomBytes(18).toString("base64url")
+  return {
+    password,
+    passwordHash: await hash(password, 12),
+    expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+  }
+}
+
+export async function smallCredentialPayload(request: Request) {
   if (new URL(request.url).search)
     throw new ApiError(400, "Parameter tidak valid.")
   const reader = request.body?.getReader()
@@ -413,9 +452,14 @@ export async function smallCredentialBody(request: Request) {
   } finally {
     reader.releaseLock()
   }
-  try {
-    return JSON.parse(Buffer.concat(parts).toString("utf8")) as unknown
-  } catch {
-    throw new ApiError(400, "JSON tidak valid.")
-  }
+  return Buffer.concat(parts)
+}
+
+export function parseCredentialPayload(payload: Buffer): unknown {
+  try { return JSON.parse(payload.toString("utf8")) as unknown }
+  catch { throw new ApiError(400, "JSON tidak valid.") }
+}
+
+export async function smallCredentialBody(request: Request) {
+  return parseCredentialPayload(await smallCredentialPayload(request))
 }
