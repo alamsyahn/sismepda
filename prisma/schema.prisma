@@ -196,6 +196,7 @@ model SchoolClass {
 }
 
 model Student {
+  achievementMessages KsAchievementStudentMessage[]
   announcementStates AnnouncementStudentState[]
   guardianAccount StudentGuardianAccount?
   worshipAttendances WorshipAttendance[]
@@ -1827,6 +1828,7 @@ model KsAchievement {
   activity KsActivity? @relation(fields: [activityId], references: [id], onDelete: Restrict)
   participants KsParticipant[]
   evidenceFiles KsEvidence[]
+  studentMessages KsAchievementStudentMessage[]
   @@index([periodId, date])
 }
 
@@ -1838,6 +1840,20 @@ model KsParticipant {
   achievement KsAchievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
   student Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
   @@id([achievementId, studentId])
+  @@index([studentId])
+}
+
+model KsAchievementStudentMessage {
+  achievementId String
+  studentId     String
+  body          String?
+  version       Int           @default(1)
+  updatedAt     DateTime      @updatedAt
+  achievement   KsAchievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+  student       Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@id([achievementId, studentId])
+  @@index([studentId])
 }
 
 model KsReview {
@@ -1883,6 +1899,7 @@ model KsEvidence {
   mimeType String
   name String
   size Int
+  studentPhoto Boolean @default(false)
   createdAt DateTime @default(now())
   achievement KsAchievement @relation(fields: [achievementId], references: [id], onDelete: Restrict)
   @@index([achievementId])
