@@ -25,7 +25,7 @@ export async function changeOwnCredential(input: unknown, request: Request) {
   if (!consumeLoginAttempt(request, `credential-change:${actor.id}`))
     throw new ApiError(
       429,
-      "Terlalu banyak percobaan. Coba lagi setelah 15 menit.",
+      "Terlalu banyak percobaan. Tunggu hingga 1 menit sebelum mencoba lagi.",
     )
   const row = await prisma.user.findUniqueOrThrow({
     where: { id: actor.id },

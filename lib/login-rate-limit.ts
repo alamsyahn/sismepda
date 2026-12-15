@@ -3,8 +3,8 @@ type RateLimitEntry = {
   resetAt: number
 }
 
-const WINDOW_MS = 15 * 60 * 1000
-const MAX_PAIR_ATTEMPTS = 8
+const WINDOW_MS = 60_000
+const MAX_PAIR_ATTEMPTS = 10
 const MAX_IP_ATTEMPTS = 50
 const MAX_ENTRIES = 10_000
 
@@ -40,11 +40,11 @@ function activeEntry(key: string, now: number) {
   return entry
 }
 
-function increment(key: string, now: number) {
+function increment(key: string, now: number, limit: number) {
   const entry = activeEntry(key, now)
-  store.set(key, entry
-    ? { ...entry, attempts: entry.attempts + 1 }
-    : { attempts: 1, resetAt: now + WINDOW_MS })
+  const attempts = (entry?.attempts ?? 0) + 1
+  const resetAt = !entry || attempts === limit ? now + WINDOW_MS : entry.resetAt
+  store.set(key, { attempts, resetAt })
 }
 
 function prune(now: number) {
@@ -65,8 +65,8 @@ export function consumeLoginAttempt(request: Request, identifier: string) {
   const ipAttempts = activeEntry(key.ip, now)?.attempts ?? 0
   const pairAttempts = activeEntry(key.pair, now)?.attempts ?? 0
   if (ipAttempts >= MAX_IP_ATTEMPTS || pairAttempts >= MAX_PAIR_ATTEMPTS) return false
-  increment(key.ip, now)
-  increment(key.pair, now)
+  increment(key.ip, now, MAX_IP_ATTEMPTS)
+  increment(key.pair, now, MAX_PAIR_ATTEMPTS)
   return true
 }
 

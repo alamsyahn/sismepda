@@ -191,6 +191,7 @@ test(
         identifier: string,
         password: string,
         success = true,
+        errorCode = "credentials",
       ) => {
         const csrf = await fetch(base + "/api/auth/csrf")
         const payload = await csrf.json()
@@ -215,11 +216,13 @@ test(
           }),
         })
         const target = await r.json()
+        const params = new URL(target.url).searchParams
         assert.equal(
-          new URL(target.url).searchParams.has("error"),
+          params.has("error"),
           !success,
           "credential login expected result",
         )
+        if (!success) assert.equal(params.get("code"), errorCode)
         const session = r.headers
           .getSetCookie()
           .find((v) => v.startsWith("authjs.session-token="))
@@ -254,6 +257,10 @@ test(
         return response.json()
       }
       await call("", 401)
+      const invalidLogin = "fixture-rate-limit-" + randomUUID()
+      for (let attempt = 0; attempt < 10; attempt++)
+        await login(invalidLogin, initial, false)
+      await login(invalidLogin, initial, false, "login_rate_limited")
       await call(noneCookie, 403)
       await call(aCookie, 403)
       await call(

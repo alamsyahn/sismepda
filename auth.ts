@@ -1,4 +1,4 @@
-import NextAuth from "next-auth"
+import NextAuth, { CredentialsSignin } from "next-auth"
 import Credentials from "next-auth/providers/credentials"
 import { compare } from "bcryptjs"
 import { z } from "zod"
@@ -11,6 +11,10 @@ import {
 } from "@/lib/credential-policy"
 import { EUKS_PORTAL_ORIGIN, isEuksPortalOrigin } from "@/lib/euks-portal"
 import { currentCredentialState } from "@/lib/server-credential-state"
+
+class LoginRateLimited extends CredentialsSignin {
+  code = "login_rate_limited"
+}
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   session: { strategy: "jwt", maxAge: 30 * 24 * 60 * 60 },
@@ -28,7 +32,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (!parsed.success) return null
         const rawIdentifier = parsed.data.identifier.trim()
         const identifier = rawIdentifier.toLowerCase()
-        if (!consumeLoginAttempt(request, identifier)) return null
+        if (!consumeLoginAttempt(request, identifier)) throw new LoginRateLimited()
         const select = {
           id: true,
           name: true,

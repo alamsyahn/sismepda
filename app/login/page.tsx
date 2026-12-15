@@ -53,9 +53,13 @@ export default function LoginPage() {
       password,
       redirect: false,
     });
-    if (result?.error) {
+    if (!result?.ok || result.error) {
       setLoading(false);
-      setAuthError("Email/NIP atau password salah. Silakan coba lagi.");
+      setAuthError(result?.code === "login_rate_limited"
+        ? "Terlalu banyak percobaan masuk. Tunggu hingga 1 menit sebelum mencoba lagi."
+        : result?.error === "CredentialsSignin"
+          ? "Identitas atau kata sandi tidak cocok. Coba lagi."
+          : "Layanan masuk sementara tidak tersedia. Coba lagi.");
       return;
     }
     const destination = loginDestination(new URLSearchParams(window.location.search).get("callbackUrl"), window.location.origin);
