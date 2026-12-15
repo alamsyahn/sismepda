@@ -44,6 +44,8 @@ npm run media:prodclone:sync # sinkronkan MEDIA dari produksi (incremental)
 npm run prodclone:refresh    # wrapper: database lalu media
 ```
 
+Kedua perintah `dev:*` mendengarkan di `127.0.0.1` untuk akses dari komputer lokal.
+
 Database dan media adalah **dua lifecycle terpisah**. `db:prodclone:refresh`
 tidak menyentuh media sama sekali, dan `dev:prodclone` tidak pernah melakukan
 refresh diam-diam — ia hanya menjalankan aplikasi terhadap clone yang ada.
@@ -138,7 +140,7 @@ pintas produksi.
 
 ```text
 npm run dev:prodclone
-  → tsx scripts/with-db.ts prodclone -- next dev
+  → tsx scripts/with-db.ts prodclone -- next dev --hostname 127.0.0.1
       → baca .env.prodclone
       → validasi DATABASE_URL lewat lib/database-target.ts
       → jalankan `next dev` dengan DATABASE_URL peran itu
