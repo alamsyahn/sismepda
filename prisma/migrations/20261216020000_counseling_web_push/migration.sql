@@ -6,10 +6,10 @@ CREATE TABLE "CounselingPushSubscription" (
   "endpoint" TEXT NOT NULL,
   "authHash" TEXT NOT NULL,
   "credentialVersion" INTEGER NOT NULL,
-  "expiresAt" TIMESTAMPTZ(3) NOT NULL,
-  "pendingAt" TIMESTAMPTZ(3),
+  "expiresAt" TIMESTAMP(3) NOT NULL,
+  "pendingAt" TIMESTAMP(3),
   "generation" INTEGER NOT NULL DEFAULT 0,
-  "nextAttemptAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "nextAttemptAt" TIMESTAMP(3) NOT NULL DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
   "attempts" INTEGER NOT NULL DEFAULT 0,
   CONSTRAINT "CounselingPushSubscription_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "CounselingPushSubscription_userId_fkey"
@@ -23,17 +23,19 @@ CREATE INDEX "CounselingPushSubscription_nextAttemptAt_idx" ON "CounselingPushSu
 -- This signal commits with the new student message, including legacy writes.
 -- Each device gets at most one pending signal. No message data is copied.
 CREATE FUNCTION "counseling_queue_web_push"() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  queued_at TIMESTAMP(3) := statement_timestamp() AT TIME ZONE 'UTC';
 BEGIN
   IF NEW."fromSender" THEN
     EXECUTE format(
       'UPDATE %I."CounselingPushSubscription"
-       SET "pendingAt" = statement_timestamp(),
+       SET "pendingAt" = $2,
            "generation" = "generation" + 1,
            "attempts" = 0,
-           "nextAttemptAt" = CASE WHEN "pendingAt" IS NULL THEN statement_timestamp() ELSE "nextAttemptAt" END
-       WHERE "userId" <> $1 AND "expiresAt" > statement_timestamp()',
+           "nextAttemptAt" = CASE WHEN "pendingAt" IS NULL THEN $2 ELSE "nextAttemptAt" END
+       WHERE "userId" <> $1 AND "expiresAt" > $2',
       TG_TABLE_SCHEMA
-    ) USING NEW."authorId";
+    ) USING NEW."authorId", queued_at;
   END IF;
   RETURN NULL;
 END;
