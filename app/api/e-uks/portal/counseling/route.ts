@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { chatActor } from "@/lib/server-counseling-chat"
+import { activeLegacyMessage, chatActor, lockChatConversation } from "@/lib/server-counseling-chat"
 import { withdrawnText } from "@/lib/counseling-chat"
 import { ApiError } from "@/lib/api-errors"
 import { getAuthorizationContext, requireUser } from "@/lib/rbac-access"
@@ -40,7 +40,7 @@ async function replyTopic(threadId: string): Promise<Topic> {
   const anonymous = threadId.startsWith("anon:")
   const participantId = anonymous ? threadId.slice(5) : threadId
   if (anonymous && !z.uuid().safeParse(participantId).success) throw new ApiError(404, "Percakapan tidak ditemukan.")
-  const query = { where: { participantId, fromSender: true }, select: { id: true } } as const
+  const query = { where: { participantId, fromSender: true, ...activeLegacyMessage }, select: { id: true } } as const
   const exists = anonymous
     ? await prisma.anonymousCounselingMessage.findFirst(query)
     : await prisma.counselingMessage.findFirst(query)
@@ -55,14 +55,14 @@ async function readMessages(topic: Topic | null, before: string | null, viewerId
   }
   const { participantId, anonymous } = topic
   if (before) {
-    const query = { where: { id: before, participantId, hiddenFor: { none: { userId: viewerId } } }, select: { id: true } } as const
+    const query = { where: { id: before, participantId, ...activeLegacyMessage, hiddenFor: { none: { userId: viewerId } } }, select: { id: true } } as const
     const cursor = anonymous
       ? await prisma.anonymousCounselingMessage.findFirst(query)
       : await prisma.counselingMessage.findFirst(query)
     if (!cursor) throw new ApiError(404, "Pesan tidak ditemukan.")
   }
   const query = {
-    where: { participantId, hiddenFor: { none: { userId: viewerId } } },
+    where: { participantId, ...activeLegacyMessage, hiddenFor: { none: { userId: viewerId } } },
     orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
     ...(before ? { cursor: { id: before }, skip: 1 } : {}),
     take: 51,
@@ -80,12 +80,12 @@ async function inbox() {
   // Anonymous rows never join the owner, even on the counseling server path.
   const [named, anonymous] = await Promise.all([
     prisma.user.findMany({
-      where: { counselingThreadMessages: { some: { fromSender: true } } },
+      where: { counselingThreadMessages: { some: { fromSender: true, ...activeLegacyMessage } } },
       orderBy: [{ name: "asc" }, { id: "asc" }],
       select: { id: true, name: true, linkedStudent: { select: { schoolClass: { select: { name: true } } } } },
     }),
     prisma.anonymousCounselingThread.findMany({
-      where: { messages: { some: { fromSender: true } } },
+      where: { messages: { some: { fromSender: true, ...activeLegacyMessage } } },
       orderBy: { id: "asc" },
       select: { id: true },
     }),
@@ -101,10 +101,10 @@ async function inbox() {
 async function unread(ownerId: string) {
   const [named, anonymous] = await Promise.all([
     prisma.counselingMessage.findFirst({
-      where: { participantId: ownerId, fromSender: false, readByParticipant: false, withdrawnAt: null, hiddenFor: { none: { userId: ownerId } } }, select: { id: true },
+      where: { participantId: ownerId, fromSender: false, readByParticipant: false, withdrawnAt: null, ...activeLegacyMessage, hiddenFor: { none: { userId: ownerId } } }, select: { id: true },
     }),
     prisma.anonymousCounselingMessage.findFirst({
-      where: { participant: { ownerId }, fromSender: false, readByParticipant: false, withdrawnAt: null, hiddenFor: { none: { userId: ownerId } } }, select: { id: true },
+      where: { participant: { ownerId }, fromSender: false, readByParticipant: false, withdrawnAt: null, ...activeLegacyMessage, hiddenFor: { none: { userId: ownerId } } }, select: { id: true },
     }),
   ])
   return { named: Boolean(named), anonymous: Boolean(anonymous) }
@@ -114,13 +114,13 @@ async function markRead(ownerId: string, anonymous: boolean, through: string) {
   const topic = await ownTopic(ownerId, anonymous)
   if (!topic) throw new ApiError(404, "Pesan tidak ditemukan.")
   const { participantId } = topic
-  const lookup = { where: { participantId, id: through, fromSender: false }, select: { createdAt: true } } as const
+  const lookup = { where: { participantId, id: through, fromSender: false, ...activeLegacyMessage }, select: { createdAt: true } } as const
   const message = anonymous
     ? await prisma.anonymousCounselingMessage.findFirst(lookup)
     : await prisma.counselingMessage.findFirst(lookup)
   if (!message) throw new ApiError(404, "Pesan tidak ditemukan.")
   const update = {
-    where: { participantId, fromSender: false, readByParticipant: false, OR: [
+    where: { participantId, fromSender: false, readByParticipant: false, ...activeLegacyMessage, OR: [
       { createdAt: { lt: message.createdAt } },
       { createdAt: message.createdAt, id: { lte: through } },
     ] },
@@ -179,22 +179,59 @@ export function POST(request: Request) {
     const ownerId = topic.anonymous
       ? (await prisma.anonymousCounselingThread.findUniqueOrThrow({ where: { id: topic.participantId }, select: { ownerId: true } })).ownerId
       : topic.participantId
-    let conversation = await prisma.counselingConversation.findFirst({ where: { ownerId, anonymous: topic.anonymous }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true } })
-    conversation ??= await prisma.counselingConversation.upsert({ where: { ownerId_requestId: { ownerId, requestId: topic.anonymous ? "legacy-anonymous" : "legacy-named" } }, create: { ownerId, anonymous: topic.anonymous, requestId: topic.anonymous ? "legacy-anonymous" : "legacy-named" }, update: {}, select: { id: true } })
     const fromSender = !threadId
     const { participantId } = topic
-    const query = {
-      where: { authorId_requestId: { authorId: user.id, requestId } },
-      create: { participantId, conversationId: conversation.id, authorId: user.id, requestId, body, fromSender, readByParticipant: fromSender, readByCounselor: !fromSender },
-      update: {},
-      select: { participantId: true, body: true, fromSender: true },
-    } as const
-    const message = topic.anonymous
-      ? await prisma.anonymousCounselingMessage.upsert(query)
-      : await prisma.counselingMessage.upsert(query)
-    if (message.participantId !== participantId || message.body !== body || message.fromSender !== fromSender) {
-      throw new ApiError(409, "Permintaan sudah digunakan.")
-    }
-    return { saved: true }
+    return prisma.$transaction(async (tx) => {
+      const key = { authorId_requestId: { authorId: user.id, requestId } }
+      const select = { participantId: true, body: true, fromSender: true } as const
+      const existing = topic.anonymous
+        ? await tx.anonymousCounselingMessage.findUnique({ where: key, select })
+        : await tx.counselingMessage.findUnique({ where: key, select })
+      if (existing) {
+        if (existing.participantId !== participantId || existing.body !== body || existing.fromSender !== fromSender)
+          throw new ApiError(409, "Permintaan sudah digunakan.")
+        return { saved: true }
+      }
+      const stream = { ownerId, anonymous: topic.anonymous }
+      const orderBy = [{ createdAt: "desc" as const }, { id: "desc" as const }]
+      let conversation = await tx.counselingConversation.findFirst({
+        where: { ...stream, deletedAt: null }, orderBy, select: { id: true },
+      })
+      if (!conversation) {
+        const last = await tx.counselingConversation.findFirst({
+          where: stream, orderBy, select: { id: true, deletedAt: true },
+        })
+        if (last && !last.deletedAt) conversation = last
+        else {
+          if (last && !fromSender)
+            throw new ApiError(404, "Percakapan tidak ditemukan.")
+          const legacyKey = topic.anonymous ? "legacy-anonymous" : "legacy-named"
+          const requestId = last ? legacyKey + ":" + last.id : legacyKey
+          await tx.counselingConversation.createMany({
+            data: { ...stream, requestId }, skipDuplicates: true,
+          })
+          conversation = await tx.counselingConversation.findUniqueOrThrow({
+            where: { ownerId_requestId: { ownerId, requestId } }, select: { id: true },
+          })
+        }
+      }
+      await lockChatConversation(tx, conversation.id)
+      if (!(await tx.counselingConversation.findUnique({
+        where: { id: conversation.id, deletedAt: null }, select: { id: true },
+      }))) throw new ApiError(404, "Percakapan tidak ditemukan.")
+      const query = {
+        where: key,
+        create: { participantId, conversationId: conversation.id, authorId: user.id, requestId, body, fromSender, readByParticipant: fromSender, readByCounselor: !fromSender },
+        update: {},
+        select,
+      } as const
+      const message = topic.anonymous
+        ? await tx.anonymousCounselingMessage.upsert(query)
+        : await tx.counselingMessage.upsert(query)
+      if (message.participantId !== participantId || message.body !== body || message.fromSender !== fromSender) {
+        throw new ApiError(409, "Permintaan sudah digunakan.")
+      }
+      return { saved: true }
+    })
   })
 }

@@ -1,7 +1,7 @@
 import { ApiError, describeAuthFailure } from "@/lib/api-errors"
 import { prisma } from "@/lib/prisma"
 import { chatId } from "@/lib/counseling-chat"
-import { chatActor, chatTopic, chatMessage } from "@/lib/server-counseling-chat"
+import { chatActor, chatTopic, chatMessageVisibility } from "@/lib/server-counseling-chat"
 import { portalHeaders, portalOptions } from "@/lib/server-euks-portal"
 export const OPTIONS = portalOptions
 export async function GET(request: Request) {
@@ -35,13 +35,16 @@ export async function GET(request: Request) {
     if (!item || !conversationId || !id)
       throw new ApiError(404, "Lampiran tidak ditemukan.")
     const topic = await chatTopic(actor, conversationId)
-    const message = await chatMessage(actor, topic, id)
-    if (message.withdrawnAt) throw new ApiError(404, "Lampiran tidak tersedia.")
     // Bytes are loaded only after current ownership/role/hidden/withdrawn checks.
-    const file = await prisma.counselingAttachment.findUniqueOrThrow({
-      where: { id: item.id },
+    const message = { id, ...chatMessageVisibility(actor, topic), withdrawnAt: null }
+    const file = await prisma.counselingAttachment.findFirst({
+      where: {
+        id: item.id,
+        ...(topic.anonymous ? { anonymousMessage: message } : { namedMessage: message }),
+      },
       select: { content: true, mimeType: true, name: true, size: true },
     })
+    if (!file) throw new ApiError(404, "Lampiran tidak tersedia.")
     headers.set("Content-Type", file.mimeType)
     headers.set("Content-Length", String(file.size))
     headers.set("Content-Disposition", `attachment; filename="${file.name}"`)

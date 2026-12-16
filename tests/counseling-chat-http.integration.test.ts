@@ -657,6 +657,90 @@ test(
           assert.equal(response.headers.get("content-type"), type)
         }
       }
+      const aliasCommand = { action: "set-alias", conversationId: anon, alias: "  Agenda fiktif  " }
+      await call(a.cookie, 403, "", aliasCommand)
+      await call(admin.cookie, 404, "", aliasCommand)
+      await call(guardian.cookie, 403, "", aliasCommand)
+      await call(bk.cookie, 400, "", { ...aliasCommand, conversationId: named })
+      const aliasStream = await watch(bk2.cookie)
+      try {
+        await call(bk.cookie, 200, "", aliasCommand)
+        await aliasStream.next()
+      } finally {
+        await aliasStream.close()
+      }
+      const staffView = await call(bk2.cookie, 200, "?view=messages&conversationId=" + anon)
+      assert.equal(staffView.staffAlias, "Agenda fiktif")
+      assert.equal(staffView.messages.find((m: { id: string }) => m.id === reply.id).counselorName, "BK Fiktif")
+      assert.ok(staffView.messages.filter((m: { fromSender: boolean }) => m.fromSender).every(
+        (m: object) => !("counselorName" in m),
+      ))
+      const byAlias = await call(bk2.cookie, 200, "", {
+        action: "search", staff: true, filter: "anonymous", query: "agenda FIKTIF",
+      })
+      assert.deepEqual(byAlias.threads.map((t: { id: string }) => t.id), [anon])
+      assert.equal(byAlias.threads[0].name, anonymous.name)
+      assert.equal(byAlias.threads[0].staffAlias, "Agenda fiktif")
+      const ownerView = await call(a.cookie, 200, "?view=messages&conversationId=" + anon)
+      assert.ok(!("staffAlias" in ownerView))
+      assert.ok(ownerView.messages.every((m: object) => !("counselorName" in m)))
+      assert.ok((await call(a.cookie, 200)).threads.every(
+        (t: object) => !("staffAlias" in t),
+      ))
+      await call(bk2.cookie, 200, "", { ...aliasCommand, alias: "" })
+      assert.equal((await call(bk.cookie, 200, "?view=messages&conversationId=" + anon)).staffAlias, null)
+
+      const legacyPath = "/api/e-uks/portal/counseling"
+      for (const isAnonymous of [false, true]) {
+        const started = { action: "start", anonymous: isAnonymous, requestId: randomUUID() }
+        const id = (await call(b.cookie, 200, "", started)).id
+        const legacyQuery = isAnonymous ? "?mode=anonymous" : ""
+        const legacySend = { anonymous: isAnonymous, body: "Pesan fiktif dari portal lama", requestId: randomUUID() }
+        await call(b.cookie, 200, "", legacySend, legacyPath)
+        await upload(b.cookie, id, isAnonymous, png)
+        const attachment = (await messages(b.cookie, id)).find((m: { attachments: unknown[] }) => m.attachments.length)
+        const attachmentId = attachment.attachments[0].id
+        const deleteMessage = { action: "delete-message", conversationId: id, messageId: attachment.id }
+        assert.equal((await messages(bk.cookie, id)).find((m: { id: string }) => m.id === attachment.id).canDelete, true)
+        await call(b.cookie, 403, "", deleteMessage)
+        await call(bk.cookie, 404, "", { ...deleteMessage, conversationId: anon })
+        await call(bk2.cookie, 200, "", deleteMessage)
+        await call(bk.cookie, 200, "", deleteMessage)
+        for (const account of [b, bk]) {
+          await asset(account.cookie, attachmentId, 404)
+          await call(account.cookie, 404, "?view=messages&conversationId=" + id + "&before=" + attachment.id)
+        }
+        await call(bk.cookie, 404, "?view=history&conversationId=" + id + "&messageId=" + attachment.id)
+        assert.ok(!(await call(b.cookie, 200, legacyQuery, undefined, legacyPath)).messages.some(
+          (m: { id: string }) => m.id === attachment.id,
+        ))
+        const replyUploadKey = randomUUID()
+        await upload(bk2.cookie, id, isAnonymous, png, "image/png", replyUploadKey)
+        const teamReply = (await messages(b.cookie, id)).at(-1)
+        assert.equal((await messages(bk.cookie, id)).at(-1).counselorName, "BK Kedua Fiktif")
+        assert.ok(!("counselorName" in teamReply))
+        await call(bk.cookie, 404, "", { ...deleteMessage, messageId: teamReply.id })
+        const unreadBefore = (await call(b.cookie, 200, "?view=unread")).count
+        const deleteConversation = { action: "delete-conversation", conversationId: id }
+        await call(b.cookie, 403, "", deleteConversation)
+        await call(bk.cookie, 200, "", deleteConversation)
+        await call(bk2.cookie, 200, "", deleteConversation)
+        await call(b.cookie, 404, "", started)
+        await call(b.cookie, 404, "?view=messages&conversationId=" + id)
+        await call(bk.cookie, 404, "?view=messages&conversationId=" + id)
+        for (const account of [b, bk]) await asset(account.cookie, teamReply.attachments[0].id, 404)
+        assert.equal((await call(b.cookie, 200, "?view=unread")).count, unreadBefore - 1)
+        for (const [account, query] of [[b, "?view=threads"], [bk, "?view=threads&staff=1"]] as const)
+          assert.ok(!(await call(account.cookie, 200, query)).threads.some((t: { id: string }) => t.id === id))
+        await call(b.cookie, 200, "", legacySend, legacyPath)
+        const legacyAfter = await call(b.cookie, 200, legacyQuery, undefined, legacyPath)
+        assert.ok(!legacyAfter.messages.some((m: { body: string }) => m.body === legacySend.body))
+        assert.ok(!legacyAfter.messages.some((m: { id: string }) => m.id === teamReply.id))
+        await call(b.cookie, 200, "", { ...legacySend, requestId: randomUUID() }, legacyPath)
+        assert.ok((await call(b.cookie, 200, legacyQuery, undefined, legacyPath)).messages.some(
+          (m: { body: string }) => m.body === legacySend.body,
+        ))
+      }
       const guardianHealth = await call(
         guardian.cookie,
         200,

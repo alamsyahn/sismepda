@@ -9,6 +9,7 @@ import {
   type chatCommand,
 } from "./counseling-chat"
 import type { z } from "zod"
+import type { Prisma } from "@/app/generated/prisma/client"
 
 const attachmentSelect = {
   id: true,
@@ -40,24 +41,35 @@ export async function chatActor() {
     throw new ApiError(403, "Ruang Curhat tidak tersedia untuk akun wali.")
   return { id: context.user.id, ...rights }
 }
-export async function chatTopic(actor: ChatActor, id: string) {
+export async function chatTopic(actor: ChatActor, id: string, includeDeleted = false) {
   const topic = await prisma.counselingConversation.findUnique({
     where: { id },
-    select: { id: true, ownerId: true, anonymous: true },
+    select: { id: true, ownerId: true, anonymous: true, deletedAt: true },
   })
-  if (!topic || (topic.ownerId !== actor.id && !actor.counselor))
+  if (!topic || (!includeDeleted && topic.deletedAt) || (topic.ownerId !== actor.id && !actor.counselor))
     throw new ApiError(404, "Percakapan tidak ditemukan.")
   return topic
 }
 type Topic = Awaited<ReturnType<typeof chatTopic>>
+export const activeChatMessage = {
+  deletedAt: null,
+  conversation: { deletedAt: null },
+} as const
+export const activeLegacyMessage = {
+  deletedAt: null,
+  AND: [{ OR: [{ conversationId: null }, { conversation: { deletedAt: null } }] }],
+}
 function hidden(actor: ChatActor, topic: Topic) {
   return topic.ownerId === actor.id
     ? { hiddenFor: { none: { userId: actor.id } } }
     : {}
 }
+export function chatMessageVisibility(actor: ChatActor, topic: Topic) {
+  return { conversationId: topic.id, ...activeChatMessage, ...hidden(actor, topic) }
+}
 export async function chatMessage(actor: ChatActor, topic: Topic, id: string) {
   const query = {
-    where: { id, conversationId: topic.id, ...hidden(actor, topic) },
+    where: { id, ...chatMessageVisibility(actor, topic) },
     select: selection,
   }
   const row = topic.anonymous
@@ -72,18 +84,38 @@ export async function listChatMessages(
   before?: string | null,
 ) {
   if (before) await chatMessage(actor, topic, before)
+  const staff = actor.counselor && topic.ownerId !== actor.id
   const query = {
-    where: { conversationId: topic.id, ...hidden(actor, topic) },
+    where: chatMessageVisibility(actor, topic),
     select: selection,
     orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
     take: 51,
     ...(before ? { cursor: { id: before }, skip: 1 } : {}),
   }
-  const rows = topic.anonymous
-    ? await prisma.anonymousCounselingMessage.findMany(query)
-    : await prisma.counselingMessage.findMany(query)
+  const [rows, alias] = await Promise.all([
+    topic.anonymous
+      ? prisma.anonymousCounselingMessage.findMany(query)
+      : prisma.counselingMessage.findMany(query),
+    staff && topic.anonymous
+      ? prisma.counselingConversation.findUnique({
+          where: { id: topic.id, deletedAt: null },
+          select: { staffAlias: true },
+        })
+      : null,
+  ])
   const visible = rows.slice(0, 50)
+  const authorIds = staff
+    ? [...new Set(visible.filter((row) => !row.fromSender).map((row) => row.authorId))]
+    : []
+  const authors = authorIds.length
+    ? await prisma.user.findMany({
+        where: { id: { in: authorIds } },
+        select: { id: true, name: true },
+      })
+    : []
+  const authorNames = new Map(authors.map(({ id, name }) => [id, name]))
   return {
+    ...(alias ?? {}),
     messages: visible.reverse().map((row) => ({
       id: row.id,
       fromSender: row.fromSender,
@@ -95,9 +127,10 @@ export async function listChatMessages(
       withdrawn: row.withdrawnAt !== null,
       canEdit: row.authorId === actor.id && row.fromSender && !row.withdrawnAt,
       canHide: topic.ownerId === actor.id,
+      canDelete: staff && row.fromSender,
+      ...(staff && !row.fromSender ? { counselorName: authorNames.get(row.authorId) } : {}),
       canWithdraw:
-        actor.counselor &&
-        topic.ownerId !== actor.id &&
+        staff &&
         row.authorId === actor.id &&
         !row.fromSender &&
         !row.withdrawnAt,
@@ -113,13 +146,15 @@ export async function chatUnread(actor: ChatActor) {
     readByParticipant: false,
     withdrawnAt: null,
     hiddenFor: { none: { userId: actor.id } },
-    conversation: { ownerId: actor.id },
+    deletedAt: null,
+    conversation: { ownerId: actor.id, deletedAt: null },
   }
   const staff = {
     fromSender: true,
     readByCounselor: false,
     withdrawnAt: null,
-    conversation: { ownerId: { not: actor.id } },
+    deletedAt: null,
+    conversation: { ownerId: { not: actor.id }, deletedAt: null },
   }
   const where = actor.counselor ? { OR: [own, staff] } : own
   const [named, anonymous] = await Promise.all([
@@ -137,6 +172,7 @@ export async function chatThreads(
   if (staff && !actor.counselor)
     throw new ApiError(403, "Hanya tim konseling berwenang.")
   const where = {
+    deletedAt: null,
     ...(staff ? {} : { ownerId: actor.id }),
     ...(filter === "anonymous"
       ? { anonymous: true }
@@ -160,7 +196,7 @@ export async function chatThreads(
         anonymous: true,
         ...(filter === "identity" ? { id: { in: [] } } : {}),
       },
-      select: { id: true, anonymous: true, createdAt: true },
+      select: { id: true, anonymous: true, createdAt: true, staffAlias: staff },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     }),
     prisma.counselingConversation.findMany({
@@ -189,32 +225,41 @@ export async function chatThreads(
     }),
   ])
   const entries = [
-    ...anonymous
-      .filter(
-        (row) =>
-          !search ||
-          anonymousLabel(row.id).toLowerCase().includes(search.toLowerCase()),
-      )
-      .map((row) => ({
-        ...row,
-        name: anonymousLabel(row.id),
-        className: null as string | null,
-      })),
+    ...anonymous.map((row) => ({
+      ...row,
+      name: anonymousLabel(row.id),
+      className: null as string | null,
+    })),
     ...named.map(({ owner, ...row }) => ({
       ...row,
+      staffAlias: null,
       name: staff ? owner.name : "Dengan identitas",
       className: staff ? (owner.linkedStudent?.schoolClass.name ?? null) : null,
     })),
   ]
+  const searchTerm = search.toLowerCase()
   const threads = await Promise.all(
     entries.map(async (row) => {
-      const topic = await chatTopic(actor, row.id)
+      // A thread can be removed between the inbox query and this lookup.
+      const topic = await prisma.counselingConversation.findUnique({
+        where: { id: row.id, deletedAt: null },
+        select: { id: true, ownerId: true, anonymous: true, deletedAt: true },
+      })
+      if (!topic) return null
       const participant = topic.ownerId === actor.id
+      const staffAlias = staff && !participant ? row.staffAlias : null
+      if (
+        row.anonymous &&
+        searchTerm &&
+        ![row.name, staffAlias].some((label) =>
+          label?.toLowerCase().includes(searchTerm),
+        )
+      )
+        return null
       const query = {
         where: {
-          conversationId: row.id,
+          ...chatMessageVisibility(actor, topic),
           withdrawnAt: null,
-          ...hidden(actor, topic),
         },
         orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
         select: { fromSender: true, createdAt: true },
@@ -225,9 +270,8 @@ export async function chatThreads(
         : await prisma.counselingMessage.findMany(query)
       const count = {
         where: {
-          conversationId: row.id,
+          ...chatMessageVisibility(actor, topic),
           withdrawnAt: null,
-          ...hidden(actor, topic),
           fromSender: !participant,
           ...(participant
             ? { readByParticipant: false }
@@ -242,6 +286,7 @@ export async function chatThreads(
         anonymous: row.anonymous,
         participant,
         name: row.name,
+        ...(staff && !participant && row.anonymous ? { staffAlias } : {}),
         className: row.className,
         unread,
         needsReply: !participant && !!last[0]?.fromSender,
@@ -250,7 +295,9 @@ export async function chatThreads(
     }),
   )
   return {
-    threads: threads.sort((a, b) => b.lastAt.localeCompare(a.lastAt)),
+    threads: threads
+      .filter((thread) => thread !== null)
+      .sort((a, b) => b.lastAt.localeCompare(a.lastAt)),
     canHistory: actor.history,
   }
 }
@@ -263,6 +310,10 @@ export type ChatFile = {
 }
 const fingerprint = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex")
+// Current and legacy sends use the same lock as conversation deletion.
+export async function lockChatConversation(tx: Prisma.TransactionClient, id: string) {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"counseling:" + id}, 0))::text`
+}
 export async function executeChat(
   actor: ChatActor,
   command: z.infer<typeof chatCommand>,
@@ -279,14 +330,54 @@ export async function executeChat(
         requestId: command.requestId,
       },
       update: {},
-      select: { id: true, anonymous: true },
+      select: { id: true, anonymous: true, deletedAt: true },
     })
     if (row.anonymous !== command.anonymous)
       throw new ApiError(409, "Permintaan sudah digunakan.")
-    return { saved: true, ...row }
+    if (row.deletedAt) throw new ApiError(404, "Percakapan tidak ditemukan.")
+    return { saved: true, id: row.id, anonymous: row.anonymous }
   }
-  const topic = await chatTopic(actor, command.conversationId)
+  const topic = await chatTopic(actor, command.conversationId, command.action === "delete-conversation")
   const owner = topic.ownerId === actor.id
+  if (
+    command.action === "set-alias" ||
+    command.action === "delete-message" ||
+    command.action === "delete-conversation"
+  ) {
+    if (owner || !actor.counselor)
+      throw new ApiError(403, "Hanya tim konseling berwenang.")
+    if (command.action === "delete-conversation") {
+      await prisma.$transaction(async (tx) => {
+        await lockChatConversation(tx, topic.id)
+        await tx.counselingConversation.updateMany({
+          where: { id: topic.id, deletedAt: null },
+          data: { deletedAt: new Date() },
+        })
+      })
+    } else if (command.action === "set-alias") {
+      if (!topic.anonymous) throw new ApiError(400, "Alias hanya untuk percakapan anonim.")
+      const staffAlias = command.alias || null
+      const updated = await prisma.counselingConversation.updateMany({
+        where: {
+          id: topic.id,
+          deletedAt: null,
+          ...(staffAlias === null ? { staffAlias: { not: null } } : { OR: [{ staffAlias: null }, { staffAlias: { not: staffAlias } }] }),
+        },
+        data: { staffAlias, staffAliasVersion: { increment: 1 } },
+      })
+      if (!updated.count) await chatTopic(actor, topic.id)
+    } else {
+      const where = { id: command.messageId, conversationId: topic.id, fromSender: true }
+      const row = topic.anonymous
+        ? await prisma.anonymousCounselingMessage.findFirst({ where, select: { id: true } })
+        : await prisma.counselingMessage.findFirst({ where, select: { id: true } })
+      if (!row) throw new ApiError(404, "Pesan siswa tidak ditemukan.")
+      const query = { where: { ...where, ...activeChatMessage }, data: { deletedAt: new Date() } }
+      if (topic.anonymous) await prisma.anonymousCounselingMessage.updateMany(query)
+      else await prisma.counselingMessage.updateMany(query)
+    }
+    return { saved: true }
+  }
   if (command.action === "send") {
     if (!command.body && !file)
       throw new ApiError(400, "Tulis pesan atau pilih lampiran.")
@@ -306,6 +397,11 @@ export async function executeChat(
         : null,
     })
     return prisma.$transaction(async (tx) => {
+      await lockChatConversation(tx, topic.id)
+      if (!(await tx.counselingConversation.findUnique({
+        where: { id: topic.id, deletedAt: null },
+        select: { id: true },
+      }))) throw new ApiError(404, "Percakapan tidak ditemukan.")
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${actor.id + ":" + command.requestId}, 0))::text`
       const key = {
         authorId_requestId: {
@@ -375,9 +471,8 @@ export async function executeChat(
   if (command.action === "read") {
     const through = await chatMessage(actor, topic, command.through)
     const where = {
-      conversationId: topic.id,
+      ...chatMessageVisibility(actor, topic),
       fromSender: !owner,
-      ...hidden(actor, topic),
       OR: [
         { createdAt: { lt: through.createdAt } },
         { createdAt: through.createdAt, id: { lte: through.id } },
@@ -446,7 +541,7 @@ export async function executeChat(
       throw new ApiError(403, "Hanya dapat menarik balasan sendiri.")
     if (row.withdrawnAt) return { saved: true }
     const query = {
-      where: { id: row.id, version: command.version, withdrawnAt: null },
+      where: { id: row.id, version: command.version, withdrawnAt: null, ...activeChatMessage },
       data: { withdrawnAt: new Date(), version: { increment: 1 } },
     }
     const updated = topic.anonymous
@@ -479,6 +574,7 @@ export async function executeChat(
         id: row.id,
         version: command.version,
         withdrawnAt: null,
+        ...activeChatMessage,
         hiddenFor: { none: { userId: actor.id } },
       },
       data: {

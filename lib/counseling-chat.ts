@@ -40,6 +40,20 @@ export const chatCommand = z.discriminatedUnion("action", [
     conversationId: chatId,
     through: messageId,
   }),
+  z.strictObject({
+    action: z.literal("set-alias"),
+    conversationId: chatId,
+    alias: z.string().trim().max(60),
+  }),
+  z.strictObject({
+    action: z.literal("delete-message"),
+    conversationId: chatId,
+    messageId,
+  }),
+  z.strictObject({
+    action: z.literal("delete-conversation"),
+    conversationId: chatId,
+  }),
 ])
 export function counselingRights(context: Pick<AuthorizationContext, "roles">) {
   const guardian = context.roles.some((role) => role.key === "wali_murid")

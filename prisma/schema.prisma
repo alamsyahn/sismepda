@@ -1924,6 +1924,7 @@ model CounselingMessage {
   version Int @default(1)
   editedAt DateTime?
   withdrawnAt DateTime?
+  deletedAt DateTime?
   fingerprint String?
   readByCounselor Boolean @default(false)
   attachments CounselingAttachment[]
@@ -1959,6 +1960,7 @@ model AnonymousCounselingMessage {
   version Int @default(1)
   editedAt DateTime?
   withdrawnAt DateTime?
+  deletedAt DateTime?
   fingerprint String?
   readByCounselor Boolean @default(false)
   attachments CounselingAttachment[]
@@ -2012,6 +2014,9 @@ model CounselingConversation {
   requestId String
   anonymous Boolean
   createdAt DateTime @default(now())
+  deletedAt DateTime?
+  staffAlias String? @db.VarChar(60)
+  staffAliasVersion Int @default(0)
   owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   namedMessages CounselingMessage[]
   anonymousMessages AnonymousCounselingMessage[]
