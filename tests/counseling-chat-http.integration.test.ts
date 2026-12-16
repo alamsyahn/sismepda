@@ -6,11 +6,13 @@ import { once } from "node:events"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import sharp from "sharp"
+import webPush from "web-push"
 import { PrismaPg } from "@prisma/adapter-pg"
 import { encode } from "next-auth/jwt"
 import { PrismaClient } from "../app/generated/prisma/client"
 import { databaseSchema } from "../lib/database-config"
 import { LEGACY_BACKFILL_KEY } from "../lib/rbac-legacy"
+import { deliverCounselingPush } from "../lib/server-counseling-push"
 
 test(
   "private chat HTTP: anonymity, modes, edits/history, hiding, protected attachments, withdrawal, unread and guardian isolation",
@@ -35,6 +37,7 @@ test(
     const base = "http://localhost:3051",
       portal = "https://sipintar.smpn2blitar.sch.id",
       secret = randomUUID() + randomUUID()
+    const vapid = { ...webPush.generateVAPIDKeys(), subject: portal }
     let server: ReturnType<typeof spawn> | undefined
     try {
       const migrate = spawnSync(
@@ -232,6 +235,9 @@ test(
             AUTH_URL: base,
             NEXTAUTH_URL: base,
             AUTH_TRUST_HOST: "true",
+            SIPINTAR_PUSH_PUBLIC_KEY: vapid.publicKey,
+            SIPINTAR_PUSH_PRIVATE_KEY: vapid.privateKey,
+            SIPINTAR_PUSH_WORKER: "0",
           },
         },
       )
@@ -811,6 +817,57 @@ test(
       })
       await call(bk.cookie, 404, "?view=messages&conversationId=" + anon)
       await asset(bk.cookie, assetId, 404)
+
+      const pushPath = "/api/e-uks/portal/counseling/push"
+      const push = (cookie: string, status: number, command?: unknown) =>
+        call(cookie, status, "", command, pushPath)
+      const endpoint = "https://fcm.googleapis.com/fcm/send/" + randomUUID()
+      const auth = Buffer.alloc(16, 11).toString("base64url")
+      const registration = { action: "register", endpoint, auth }
+      await push("", 401)
+      await push(a.cookie, 403, registration)
+      await push(admin.cookie, 403, registration)
+      await push(guardian.cookie, 403, registration)
+      await push(bk.cookie, 403, registration)
+      await push(bk2.cookie, 400, { ...registration, endpoint: "https://127.0.0.1/private" })
+      assert.deepEqual(await push(bk2.cookie, 200), { publicKey: vapid.publicKey })
+      assert.deepEqual(await push(bk2.cookie, 200, registration), { active: true })
+      const pushAccount = await account("Petugas push kedua fiktif", [counselorRole.id])
+      await push(pushAccount.cookie, 409, { ...registration, auth: Buffer.alloc(16, 12).toString("base64url") })
+      assert.deepEqual(await push(pushAccount.cookie, 200, { ...registration, action: "status" }), { active: false })
+      const secondEndpoint = "https://updates.push.services.mozilla.com/wpush/v2/" + randomUUID()
+      await push(pushAccount.cookie, 200, { ...registration, endpoint: secondEndpoint })
+
+      const pushThread = await start(b.cookie, true)
+      await send(bk2.cookie, pushThread, "Balasan petugas tanpa push")
+      const delivery: string[] = []
+      const dispatch = () => deliverCounselingPush(vapid, {
+        db,
+        readiness: async () => ({ state: "ready", reason: "backfill-completed" }),
+        send: async (subscription, payload, options) => {
+          assert.equal(payload, null)
+          assert.equal(options?.topic, "sipintar-message")
+          delivery.push(subscription.endpoint)
+          return { statusCode: 201, headers: {}, body: "" }
+        },
+      })
+      await dispatch()
+      assert.deepEqual(delivery, [])
+      const pushRequest = randomUUID()
+      await send(b.cookie, pushThread, "Pesan baru fiktif", pushRequest)
+      await send(b.cookie, pushThread, "Pesan baru fiktif", pushRequest)
+      assert.equal((await db.counselingPushSubscription.findUniqueOrThrow({ where: { endpoint } })).generation, 1)
+      await db.userRole.delete({
+        where: { userId_roleId: { userId: pushAccount.id, roleId: counselorRole.id } },
+      })
+      await Promise.all([dispatch(), dispatch()])
+      assert.deepEqual(delivery, [endpoint])
+      assert.equal(await db.counselingPushSubscription.count({ where: { endpoint: secondEndpoint } }), 0)
+      await push(bk2.cookie, 200, { ...registration, action: "remove" })
+      await send(b.cookie, pushThread, "Pesan fiktif setelah pencabutan")
+      await dispatch()
+      assert.deepEqual(delivery, [endpoint])
+
       await db.user.update({ where: { id: a.id }, data: { active: false } })
       await call(a.cookie, 401)
     } finally {

@@ -50,6 +50,7 @@ model User {
   counselingConversations CounselingConversation[]
   counselingHidden CounselingHiddenMessage[]
   counselingRevisions CounselingRevision[]
+  counselingPushSubscriptions CounselingPushSubscription[]
   counselingMessages CounselingMessage[]
   counselingThreadMessages CounselingMessage[] @relation("CounselingThreadOwner")
   anonymousCounselingThread AnonymousCounselingThread?
@@ -2022,6 +2023,25 @@ model CounselingConversation {
   anonymousMessages AnonymousCounselingMessage[]
   @@unique([ownerId, requestId])
   @@index([ownerId, createdAt, id])
+}
+
+/// Per-browser opt-in. The sending queue only contains a generic signal.
+model CounselingPushSubscription {
+  id String @id @default(uuid()) @db.Uuid
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint String @unique
+  authHash String
+  credentialVersion Int
+  expiresAt DateTime
+  pendingAt DateTime?
+  generation Int @default(0)
+  nextAttemptAt DateTime @default(now())
+  attempts Int @default(0)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@index([nextAttemptAt])
 }
 
 /// Protected bytes; never a public media object or public URL.

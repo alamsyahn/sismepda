@@ -65,3 +65,9 @@ Apply migration `20261216010000_counseling_inbox_tools` before the new backend a
 Message deletion removes student messages from both participants' API views. Conversation deletion closes the chat for both and excludes its contents from new and legacy reads, history, unread counts and attachment access. Both actions preserve the original records in PostgreSQL. A legacy client can send a new message after deletion, which goes to an active conversation. The closed conversation stays closed.
 
 The backend privacy floor now includes the deletion markers. After the feature is used, a frontend-only rollback can keep this backend. Quarantine both origins before any backend rollback to a release that ignores these markers, and keep the markers during recovery.
+
+## Counselor Web Push
+
+Apply `20261216020000_counseling_web_push` before starting the new Sismepda backend. Set persistent `SIPINTAR_PUSH_PUBLIC_KEY` and `SIPINTAR_PUSH_PRIVATE_KEY` using one VAPID P-256 pair in the production secret environment and set `SIPINTAR_PUSH_WORKER=1` for the long-running Next Node app. Keep the private key out of logs and source control. Deploy and probe the backend before publishing SIPINTAR with the updated service worker. Replacing the key pair requires devices to opt in again.
+
+One row per browser subscription also holds its coalesced pending signal. The named and anonymous message tables enqueue on student sends in the same transaction. The worker checks the current counseling grant, account status, and credential version before delivery. It leases pending work, retries temporary delivery failures, drops stale signals, and removes expired subscriptions. The push request carries no payload. The service worker displays a fixed generic title and opens the authenticated Curhat route.
