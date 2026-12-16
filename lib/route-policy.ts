@@ -79,6 +79,7 @@ export function routePolicy(path: string, method = "GET"): RoutePolicy {
     [
       "/api/e-uks/portal/counseling/chat",
       "/api/e-uks/portal/counseling/attachment",
+      "/api/e-uks/portal/counseling/push",
       "/api/e-uks/portal/guardian",
     ].includes(path)
   )

@@ -77,3 +77,11 @@ test("counseling SSE defers GET authentication to its JSON/RBAC handler only", (
     assert.equal(routePolicy(path, method), "authenticated")
   assert.equal(routePolicy(path + "/extra"), "authenticated")
 })
+
+test("counseling push reaches its own JSON authorization and CORS preflight", () => {
+  const path = "/api/e-uks/portal/counseling/push"
+  for (const method of ["GET", "POST", "OPTIONS"])
+    assert.equal(routePolicy(path, method), "public")
+  assert.equal(routePolicy(path, "DELETE"), "authenticated")
+  assert.equal(routePolicy(path + "/extra"), "authenticated")
+})
