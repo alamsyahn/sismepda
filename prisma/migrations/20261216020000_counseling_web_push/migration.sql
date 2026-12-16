@@ -6,10 +6,10 @@ CREATE TABLE "CounselingPushSubscription" (
   "endpoint" TEXT NOT NULL,
   "authHash" TEXT NOT NULL,
   "credentialVersion" INTEGER NOT NULL,
-  "expiresAt" TIMESTAMP(3) NOT NULL,
-  "pendingAt" TIMESTAMP(3),
+  "expiresAt" TIMESTAMPTZ(3) NOT NULL,
+  "pendingAt" TIMESTAMPTZ(3),
   "generation" INTEGER NOT NULL DEFAULT 0,
-  "nextAttemptAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "nextAttemptAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "attempts" INTEGER NOT NULL DEFAULT 0,
   CONSTRAINT "CounselingPushSubscription_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "CounselingPushSubscription_userId_fkey"

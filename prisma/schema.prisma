@@ -2033,10 +2033,10 @@ model CounselingPushSubscription {
   endpoint String @unique
   authHash String
   credentialVersion Int
-  expiresAt DateTime
-  pendingAt DateTime?
+  expiresAt DateTime @db.Timestamptz(3)
+  pendingAt DateTime? @db.Timestamptz(3)
   generation Int @default(0)
-  nextAttemptAt DateTime @default(now())
+  nextAttemptAt DateTime @default(now()) @db.Timestamptz(3)
   attempts Int @default(0)
 
   @@index([userId])
